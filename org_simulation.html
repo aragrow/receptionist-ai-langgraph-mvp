@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Organization Message Routing Simulation</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        h1 {
+            margin: 0;
+            font-size: 24px;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        
+        .scenario-select {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(255,255,255,0.1);
+            padding: 8px 12px;
+            border-radius: 6px;
+        }
+        
+        .scenario-select label {
+            font-weight: 600;
+        }
+        
+        .scenario-select select {
+            padding: 8px 12px;
+            border: none;
+            border-radius: 4px;
+            font-size: 14px;
+            cursor: pointer;
+            background: white;
+            min-width: 250px;
+        }
+        
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s;
+            font-size: 14px;
+        }
+        
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+        
+        #playPause {
+            background: #4CAF50;
+            color: white;
+        }
+        
+        #reset {
+            background: #f44336;
+            color: white;
+        }
+        
+        #step {
+            background: #2196F3;
+            color: white;
+        }
+        
+        .speed-control {
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .speed-control input {
+            width: 100px;
+        }
+        
+        .main-content {
+            display: flex;
+            height: calc(100vh - 140px);
+        }
+        
+        .canvas-container {
+            flex: 1;
+            position: relative;
+            background: #f5f7fa;
+        }
+        
+        #canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        
+        .sidebar {
+            width: 350px;
+            background: #2c3e50;
+            color: white;
+            overflow-y: auto;
+            padding: 20px;
+        }
+        
+        .info-panel {
+            background: #34495e;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+        
+        .info-panel h3 {
+            margin: 0 0 10px 0;
+            font-size: 16px;
+            color: #3498db;
+        }
+        
+        .stat {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid #455a64;
+        }
+        
+        .stat:last-child {
+            border-bottom: none;
+        }
+        
+        .log {
+            background: #1a252f;
+            border-radius: 8px;
+            padding: 15px;
+            height: 400px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+        
+        .log-entry {
+            padding: 4px 0;
+            color: #ecf0f1;
+        }
+        
+        .log-entry.task {
+            color: #f39c12;
+        }
+        
+        .log-entry.delivery {
+            color: #2ecc71;
+        }
+        
+        .log-entry.receive {
+            color: #3498db;
+        }
+        
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            padding: 15px;
+            background: #ecf0f1;
+            border-bottom: 2px solid #bdc3c7;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 2px solid #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🏢 ReceptionFlow AI - Organization Message Routing Simulation</h1>
+            <div class="controls">
+                <div class="scenario-select">
+                    <label>Scenario:</label>
+                    <select id="scenarioSelect">
+                        <option value="customer_billing">Customer Billing Request</option>
+                        <option value="new_sale">New Sales Inquiry</option>
+                        <option value="new_order">New Order Processing (uses Workers)</option>
+                        <option value="update_order">Update Existing Order (uses Workers)</option>
+                        <option value="payment_process">Payment Processing (uses Workers)</option>
+                        <option value="customer_support">Customer Support Ticket (uses Workers)</option>
+                        <option value="cross_dept">Cross-Department Collaboration</option>
+                        <option value="data_request">Data Request (uses Workers)</option>
+                        <option value="invoice_generation">Invoice Generation Chain (uses Workers)</option>
+                        <option value="mass_email">Mass Email Campaign (uses Workers)</option>
+                    </select>
+                </div>
+                <div class="speed-control">
+                    <label>Speed:</label>
+                    <input type="range" id="speed" min="100" max="2000" value="1000" step="100">
+                    <span id="speedLabel">1.0x</span>
+                </div>
+                <button id="step">Step ⏭</button>
+                <button id="playPause">Play ▶</button>
+                <button id="reset">Reset 🔄</button>
+            </div>
+        </div>
+        
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-color" style="background: #6C757D;"></div>
+                <span>External Entry</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #FF6B6B;"></div>
+                <span>L1 Receptionist</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #4ECDC4;"></div>
+                <span>L2 Receptionist</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #95E1D3;"></div>
+                <span>Functional (Sales)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #F38181;"></div>
+                <span>Functional (Billing)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #AA96DA;"></div>
+                <span>Coordinator</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #FCBAD3;"></div>
+                <span>Worker</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #FFD93D;"></div>
+                <span>Message</span>
+            </div>
+        </div>
+        
+        <div class="main-content">
+            <div class="canvas-container">
+                <canvas id="canvas"></canvas>
+            </div>
+            
+            <div class="sidebar">
+                <div class="info-panel">
+                    <h3>📋 Scenario Description</h3>
+                    <div id="scenarioDescription" style="font-size: 13px; line-height: 1.6; color: #ecf0f1;">
+                        Customer requests billing information through L1, routed to Billing department.
+                    </div>
+                </div>
+                
+                <div class="info-panel">
+                    <h3>📊 Statistics</h3>
+                    <div class="stat">
+                        <span>Step:</span>
+                        <strong id="stepCount">0</strong>
+                    </div>
+                    <div class="stat">
+                        <span>Messages Sent:</span>
+                        <strong id="messagesSent">0</strong>
+                    </div>
+                    <div class="stat">
+                        <span>Messages Delivered:</span>
+                        <strong id="messagesDelivered">0</strong>
+                    </div>
+                    <div class="stat">
+                        <span>In Transit:</span>
+                        <strong id="inTransit">0</strong>
+                    </div>
+                </div>
+                
+                <div class="info-panel">
+                    <h3>📝 Activity Log</h3>
+                    <div class="log" id="log"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Canvas setup
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+            if (window.model) {
+                draw();
+            }
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+        
+        // Global variables
+        let model = null;
+        let isPlaying = false;
+        let animationInterval = null;
+        let speed = 1000;
+        let currentScenario = 'customer_billing';
+        
+        // Node positions
+        const nodePositions = {
+            "External": { x: 400, y: 30 },
+            "L1": { x: 400, y: 130 },
+            "SalesL2": { x: 250, y: 270 },
+            "BillingL2": { x: 550, y: 270 },
+            "Coordinator": { x: 400, y: 270 },
+            "FuncSalesNew": { x: 150, y: 420 },
+            "FuncSalesCurr": { x: 350, y: 420 },
+            "FuncBillingInv": { x: 450, y: 420 },
+            "FuncBillingPay": { x: 650, y: 420 },
+            "WorkerDB": { x: 250, y: 570 },
+            "WorkerEmail": { x: 400, y: 570 },
+            "WorkerAPI": { x: 550, y: 570 }
+        };
+        
+        // Scenarios
+        const scenarios = {
+            customer_billing: {
+                description: "Customer requests billing information through L1, routed to Billing department.",
+                messages: [
+                    { from: "External", to: "FuncBillingInv", content: "Customer Billing Inquiry", delay: 0 }
+                ]
+            },
+            new_sale: {
+                description: "Potential customer inquiry enters through L1, routed to Sales for new business.",
+                messages: [
+                    { from: "External", to: "FuncSalesNew", content: "New Customer Inquiry", delay: 0 }
+                ]
+            },
+            new_order: {
+                description: "Customer places new order: Sales creates order, saves to database, generates invoice via Billing, sends confirmation email, and logs transaction via API.",
+                messages: [
+                    { from: "External", to: "FuncSalesNew", content: "New Order Request", delay: 0 },
+                    { from: "FuncSalesNew", to: "WorkerDB", content: "Create Order Record", delay: 6 },
+                    { from: "FuncSalesNew", to: "FuncBillingInv", content: "Generate Order Invoice", delay: 8 },
+                    { from: "FuncBillingInv", to: "WorkerEmail", content: "Send Order Confirmation", delay: 14 },
+                    { from: "FuncBillingInv", to: "WorkerAPI", content: "Sync to ERP System", delay: 16 }
+                ]
+            },
+            update_order: {
+                description: "Customer requests order modification: Current Sales retrieves order from database, coordinates with Billing for price adjustment, updates database, and sends update notification via email.",
+                messages: [
+                    { from: "External", to: "FuncSalesCurr", content: "Order Update Request", delay: 0 },
+                    { from: "FuncSalesCurr", to: "WorkerDB", content: "Retrieve Order Details", delay: 6 },
+                    { from: "FuncSalesCurr", to: "FuncBillingInv", content: "Recalculate Invoice", delay: 10 },
+                    { from: "FuncBillingInv", to: "WorkerDB", content: "Update Order Record", delay: 16 },
+                    { from: "FuncBillingInv", to: "WorkerEmail", content: "Send Update Confirmation", delay: 18 },
+                    { from: "FuncSalesCurr", to: "WorkerAPI", content: "Update External Systems", delay: 20 }
+                ]
+            },
+            payment_process: {
+                description: "Customer payment request flows through Billing to Coordinator, then to Database worker for processing and Email worker for confirmation.",
+                messages: [
+                    { from: "External", to: "FuncBillingPay", content: "Payment Request", delay: 0 },
+                    { from: "FuncBillingPay", to: "WorkerDB", content: "Update Payment Records", delay: 8 },
+                    { from: "FuncBillingPay", to: "WorkerEmail", content: "Send Payment Confirmation", delay: 10 }
+                ]
+            },
+            customer_support: {
+                description: "Support ticket enters system, triggers database lookup and API call to external system for account verification.",
+                messages: [
+                    { from: "External", to: "FuncSalesCurr", content: "Support Ticket", delay: 0 },
+                    { from: "FuncSalesCurr", to: "WorkerDB", content: "Retrieve Customer History", delay: 7 },
+                    { from: "FuncSalesCurr", to: "WorkerAPI", content: "Verify Account Status", delay: 9 }
+                ]
+            },
+            cross_dept: {
+                description: "Sales team needs billing information for a quote, demonstrating cross-department message routing through L1.",
+                messages: [
+                    { from: "External", to: "FuncSalesNew", content: "Quote Request", delay: 0 },
+                    { from: "FuncSalesNew", to: "FuncBillingInv", content: "Request Pricing Info", delay: 7 }
+                ]
+            },
+            data_request: {
+                description: "External data request triggers database query, API integration, and email notification of results.",
+                messages: [
+                    { from: "External", to: "FuncSalesCurr", content: "Data Export Request", delay: 0 },
+                    { from: "FuncSalesCurr", to: "WorkerDB", content: "Query Customer Data", delay: 6 },
+                    { from: "FuncSalesCurr", to: "WorkerAPI", content: "Format for Export", delay: 10 },
+                    { from: "FuncSalesCurr", to: "WorkerEmail", content: "Email Export Link", delay: 14 }
+                ]
+            },
+            invoice_generation: {
+                description: "Complex workflow: Billing creates invoice, stores in database, sends via email, and logs via API.",
+                messages: [
+                    { from: "External", to: "FuncBillingInv", content: "Generate Invoice", delay: 0 },
+                    { from: "FuncBillingInv", to: "WorkerDB", content: "Save Invoice Record", delay: 6 },
+                    { from: "FuncBillingInv", to: "WorkerEmail", content: "Email Invoice to Customer", delay: 10 },
+                    { from: "FuncBillingInv", to: "WorkerAPI", content: "Log to Accounting System", delay: 12 }
+                ]
+            },
+            mass_email: {
+                description: "Marketing campaign: Sales triggers database query for contacts, then sends bulk emails through email worker.",
+                messages: [
+                    { from: "External", to: "FuncSalesNew", content: "Campaign Request", delay: 0 },
+                    { from: "FuncSalesNew", to: "WorkerDB", content: "Get Contact List", delay: 6 },
+                    { from: "FuncSalesNew", to: "WorkerEmail", content: "Send to Segment A", delay: 10 },
+                    { from: "FuncSalesNew", to: "WorkerEmail", content: "Send to Segment B", delay: 12 },
+                    { from: "FuncSalesNew", to: "WorkerEmail", content: "Send to Segment C", delay: 14 }
+                ]
+            }
+        };
+        
+        // Helper functions
+        function addLog(message, type = '') {
+            const log = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[Step ${model.stepCount}] ${message}`;
+            log.appendChild(entry);
+            log.scrollTop = log.scrollHeight;
+            
+            while (log.children.length > 100) {
+                log.removeChild(log.firstChild);
+            }
+        }
+        
+        function getNodeColor(agent) {
+            if (agent.role === "External") return "#6C757D";
+            if (agent.role === "Receptionist" && agent.strId === "L1") return "#FF6B6B";
+            if (agent.role === "Receptionist L2") return "#4ECDC4";
+            if (agent.role === "Functional" && agent.department === "Sales") return "#95E1D3";
+            if (agent.role === "Functional" && agent.department === "Billing") return "#F38181";
+            if (agent.role === "Coordinator") return "#AA96DA";
+            if (agent.role === "Worker") return "#FCBAD3";
+            return "#999";
+        }
+        
+        // Agent classes
+        class OrgAgent {
+            constructor(model, role, strId, department = null) {
+                this.model = model;
+                this.role = role;
+                this.strId = strId;
+                this.department = department;
+                this.mailbox = [];
+                this.hasNewMessage = false;
+                this.lastVisitedStep = -1; // Track when last visited
+                this.permanentVisit = false; // Mark as permanently visited when animation completes
+            }
+            
+            step() {
+                this.hasNewMessage = false;
+                if (this.mailbox.length > 0) {
+                    const [msg, senderId] = this.mailbox.shift();
+                    this.hasNewMessage = true;
+                    addLog(`${this.strId} received '${msg}' from ${senderId}`, 'receive');
+                    this.model.messagesDelivered++;
+                }
+            }
+        }
+        
+        class MessageAgent {
+            constructor(model, path, content) {
+                this.model = model;
+                this.path = path;
+                this.stepIndex = 0;
+                this.content = content;
+            }
+            
+            step() {
+                if (this.stepIndex < this.path.length - 1) {
+                    // Mark current node as visited with timestamp
+                    const currentNode = this.path[this.stepIndex];
+                    
+                    // Update agent's last visited step
+                    const agent = this.model.getAgentByStrId(currentNode);
+                    if (agent) {
+                        agent.lastVisitedStep = this.model.stepCount;
+                    }
+                    
+                    // Mark edge as visited in the model
+                    const edgeKey1 = `${this.path[this.stepIndex]}-${this.path[this.stepIndex + 1]}`;
+                    const edgeKey2 = `${this.path[this.stepIndex + 1]}-${this.path[this.stepIndex]}`;
+                    this.model.visitedEdges.set(edgeKey1, this.model.stepCount);
+                    this.model.visitedEdges.set(edgeKey2, this.model.stepCount);
+                    
+                    this.stepIndex++;
+                } else {
+                    const finalNode = this.path[this.stepIndex];
+                    
+                    const agent = this.model.getAgentByStrId(finalNode);
+                    if (agent) {
+                        agent.lastVisitedStep = this.model.stepCount;
+                        agent.mailbox.push([this.content, this.path[0]]);
+                        addLog(`📨 Message '${this.content}' delivered to ${agent.strId}`, 'delivery');
+                    }
+                    this.model.removeMessageAgent(this);
+                }
+            }
+            
+            getCurrentPosition() {
+                const from = this.path[this.stepIndex];
+                const to = this.stepIndex < this.path.length - 1 ? this.path[this.stepIndex + 1] : this.path[this.stepIndex];
+                const fromPos = nodePositions[from];
+                const toPos = nodePositions[to];
+                const progress = 0.5;
+                return {
+                    x: fromPos.x + (toPos.x - fromPos.x) * progress,
+                    y: fromPos.y + (toPos.y - fromPos.y) * progress
+                };
+            }
+        }
+        
+        // Model class
+        class OrgModel {
+            constructor(scenarioKey) {
+                this.stepCount = 0;
+                this.agentMap = {};
+                this.messageAgents = [];
+                this.scheduledMessages = [];
+                this.messagesSent = 0;
+                this.messagesDelivered = 0;
+                this.graph = new Map();
+                this.animationComplete = false;
+                this.visitedEdges = new Map(); // Store all visited edges with timestamps
+                
+                // Add agents
+                this.addOrgAgent("External", "External");
+                this.addOrgAgent("L1", "Receptionist");
+                this.addOrgAgent("SalesL2", "Receptionist L2", "Sales");
+                this.addOrgAgent("BillingL2", "Receptionist L2", "Billing");
+                this.addOrgAgent("FuncSalesNew", "Functional", "Sales");
+                this.addOrgAgent("FuncSalesCurr", "Functional", "Sales");
+                this.addOrgAgent("FuncBillingInv", "Functional", "Billing");
+                this.addOrgAgent("FuncBillingPay", "Functional", "Billing");
+                this.addOrgAgent("Coordinator", "Coordinator");
+                this.addOrgAgent("WorkerDB", "Worker");
+                this.addOrgAgent("WorkerEmail", "Worker");
+                this.addOrgAgent("WorkerAPI", "Worker");
+                
+                // Add edges
+                const edges = [
+                    ["External", "L1"],
+                    ["L1", "SalesL2"], ["L1", "BillingL2"], ["L1", "Coordinator"],
+                    ["SalesL2", "FuncSalesNew"], ["SalesL2", "FuncSalesCurr"], ["SalesL2", "Coordinator"],
+                    ["BillingL2", "FuncBillingInv"], ["BillingL2", "FuncBillingPay"], ["BillingL2", "Coordinator"],
+                    ["Coordinator", "WorkerDB"], ["Coordinator", "WorkerEmail"], ["Coordinator", "WorkerAPI"]
+                ];
+                
+                edges.forEach(([a, b]) => {
+                    if (!this.graph.has(a)) this.graph.set(a, []);
+                    if (!this.graph.has(b)) this.graph.set(b, []);
+                    this.graph.get(a).push(b);
+                    this.graph.get(b).push(a);
+                });
+                
+                // Load scenario
+                const scenario = scenarios[scenarioKey];
+                if (scenario) {
+                    scenario.messages.forEach(msg => {
+                        this.scheduledMessages.push({
+                            from: msg.from,
+                            to: msg.to,
+                            content: msg.content,
+                            triggerStep: msg.delay
+                        });
+                    });
+                }
+            }
+            
+            addOrgAgent(strId, role, department = null) {
+                const agent = new OrgAgent(this, role, strId, department);
+                this.agentMap[strId] = agent;
+            }
+            
+            getAgentByStrId(strId) {
+                return this.agentMap[strId];
+            }
+            
+            removeMessageAgent(agent) {
+                const index = this.messageAgents.indexOf(agent);
+                if (index > -1) {
+                    this.messageAgents.splice(index, 1);
+                }
+            }
+            
+            step() {
+                // Check scheduled messages
+                this.scheduledMessages = this.scheduledMessages.filter(msg => {
+                    if (msg.triggerStep === this.stepCount) {
+                        this.sendMessage(msg.from, msg.to, msg.content);
+                        return false;
+                    }
+                    return true;
+                });
+                
+                // Step agents
+                Object.values(this.agentMap).forEach(agent => agent.step());
+                this.messageAgents.forEach(agent => agent.step());
+                
+                this.stepCount++;
+                
+                // Check if animation is complete
+                if (!this.animationComplete && this.messageAgents.length === 0 && this.scheduledMessages.length === 0 && this.stepCount > 0) {
+                    this.animationComplete = true;
+                    
+                    // Mark all visited nodes as permanent
+                    Object.values(this.agentMap).forEach(agent => {
+                        if (agent.lastVisitedStep >= 0) {
+                            agent.permanentVisit = true;
+                        }
+                    });
+                    
+                    console.log('Animation complete - state preserved');
+                }
+            }
+            
+            sendMessage(senderId, receiverId, content) {
+                const path = this.shortestPath(senderId, receiverId);
+                const msgAgent = new MessageAgent(this, path, content);
+                this.messageAgents.push(msgAgent);
+                this.messagesSent++;
+                addLog(`📤 New message: ${senderId} → ${receiverId} ('${content}')`, 'task');
+            }
+            
+            shortestPath(start, end) {
+                const queue = [[start]];
+                const visited = new Set([start]);
+                
+                while (queue.length > 0) {
+                    const path = queue.shift();
+                    const node = path[path.length - 1];
+                    
+                    if (node === end) return path;
+                    
+                    for (const neighbor of (this.graph.get(node) || [])) {
+                        if (!visited.has(neighbor)) {
+                            visited.add(neighbor);
+                            queue.push([...path, neighbor]);
+                        }
+                    }
+                }
+                return [start, end];
+            }
+        }
+        
+        // Drawing
+        function draw() {
+            if (!model) return;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Collect active edges and nodes
+            const activeEdges = new Set();
+            const activeNodes = new Set();
+            
+            model.messageAgents.forEach(msg => {
+                // Mark current node as active
+                activeNodes.add(msg.path[msg.stepIndex]);
+                
+                // Mark active edge
+                if (msg.stepIndex < msg.path.length - 1) {
+                    const edgeKey1 = `${msg.path[msg.stepIndex]}-${msg.path[msg.stepIndex + 1]}`;
+                    const edgeKey2 = `${msg.path[msg.stepIndex + 1]}-${msg.path[msg.stepIndex]}`;
+                    activeEdges.add(edgeKey1);
+                    activeEdges.add(edgeKey2);
+                }
+            });
+            
+            // Draw edges
+            model.graph.forEach((neighbors, nodeId) => {
+                const pos1 = nodePositions[nodeId];
+                neighbors.forEach(neighborId => {
+                    const edgeKey = `${nodeId}-${neighborId}`;
+                    const isActive = activeEdges.has(edgeKey);
+                    const visitedStep = model.visitedEdges.get(edgeKey);
+                    const pos2 = nodePositions[neighborId];
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(pos1.x, pos1.y);
+                    ctx.lineTo(pos2.x, pos2.y);
+                    
+                    if (isActive) {
+                        // Active edge - bright blue, thicker
+                        ctx.strokeStyle = '#3498db';
+                        ctx.lineWidth = 5;
+                        ctx.shadowColor = '#3498db';
+                        ctx.shadowBlur = 10;
+                    } else if (visitedStep !== undefined) {
+                        if (model.animationComplete) {
+                            // Animation complete - permanent darker color
+                            ctx.strokeStyle = '#5a6c7d'; // Medium gray-blue
+                            ctx.lineWidth = 2.5;
+                            ctx.shadowBlur = 0;
+                        } else {
+                            // Currently being visited - darker blue, fades based on age
+                            const age = model.stepCount - visitedStep;
+                            const maxAge = 10; // Fade over 10 steps
+                            const fadeRatio = Math.max(0, 1 - (age / maxAge));
+                            
+                            // Darker blue color that fades to gray
+                            const r = Math.floor(52 + (189 - 52) * (1 - fadeRatio * 0.7));
+                            const g = Math.floor(73 + (124 - 73) * (1 - fadeRatio * 0.7));
+                            const b = Math.floor(94 + (131 - 94) * (1 - fadeRatio * 0.7));
+                            
+                            ctx.strokeStyle = `rgb(${r}, ${g}, ${b})`;
+                            ctx.lineWidth = 2 + fadeRatio * 1.5;
+                            ctx.shadowBlur = 0;
+                        }
+                    } else {
+                        // Inactive edge
+                        ctx.strokeStyle = '#bdc3c7';
+                        ctx.lineWidth = 2;
+                        ctx.shadowBlur = 0;
+                    }
+                    
+                    ctx.stroke();
+                    ctx.shadowBlur = 0; // Reset shadow
+                });
+            });
+            
+            // Draw nodes
+            Object.values(model.agentMap).forEach(agent => {
+                const pos = nodePositions[agent.strId];
+                const color = getNodeColor(agent);
+                const isActive = activeNodes.has(agent.strId);
+                const wasVisited = agent.lastVisitedStep >= 0;
+                
+                // Calculate age-based fade for visited nodes
+                let visitFadeRatio = 0;
+                if (wasVisited && !model.animationComplete) {
+                    const age = model.stepCount - agent.lastVisitedStep;
+                    const maxAge = 10; // Fade over 10 steps
+                    visitFadeRatio = Math.max(0, 1 - (age / maxAge));
+                }
+                
+                // Draw outer glow for active nodes
+                if (isActive) {
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, 38, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(52, 152, 219, 0.4)';
+                    ctx.fill();
+                } else if (wasVisited && visitFadeRatio > 0 && !model.animationComplete) {
+                    // Glow for recently visited nodes (darker, fading)
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, 35, 0, Math.PI * 2);
+                    ctx.fillStyle = `rgba(46, 204, 113, ${0.3 * visitFadeRatio})`;
+                    ctx.fill();
+                } else if (agent.permanentVisit && model.animationComplete) {
+                    // Permanent subtle glow after completion
+                    ctx.beginPath();
+                    ctx.arc(pos.x, pos.y, 35, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(90, 108, 125, 0.2)';
+                    ctx.fill();
+                }
+                
+                // Main node circle
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, 30, 0, Math.PI * 2);
+                ctx.fillStyle = color;
+                ctx.fill();
+                
+                // Node border
+                if (isActive) {
+                    // Currently active - bright blue thick border
+                    ctx.strokeStyle = '#3498db';
+                    ctx.lineWidth = 5;
+                    ctx.shadowColor = '#3498db';
+                    ctx.shadowBlur = 8;
+                } else if (wasVisited && visitFadeRatio > 0 && !model.animationComplete) {
+                    // Recently visited - darker green border that fades
+                    const intensity = Math.floor(46 + (46 * (1 - visitFadeRatio * 0.6)));
+                    ctx.strokeStyle = `rgb(${intensity}, ${Math.floor(204 * (0.4 + visitFadeRatio * 0.6))}, ${Math.floor(113 * (0.4 + visitFadeRatio * 0.6))})`;
+                    ctx.lineWidth = 2 + visitFadeRatio * 2;
+                    ctx.shadowBlur = 0;
+                } else if (agent.permanentVisit && model.animationComplete) {
+                    // Animation complete - permanent darker border
+                    ctx.strokeStyle = '#5a6c7d'; // Medium gray-blue
+                    ctx.lineWidth = 3;
+                    ctx.shadowBlur = 0;
+                } else if (agent.hasNewMessage) {
+                    // Just received message - gold border
+                    ctx.strokeStyle = '#f39c12';
+                    ctx.lineWidth = 4;
+                    ctx.shadowBlur = 0;
+                } else {
+                    // Default
+                    ctx.strokeStyle = '#2c3e50';
+                    ctx.lineWidth = 2;
+                    ctx.shadowBlur = 0;
+                }
+                ctx.stroke();
+                ctx.shadowBlur = 0; // Reset shadow
+                
+                // Mailbox indicator
+                if (agent.mailbox.length > 0) {
+                    ctx.beginPath();
+                    ctx.arc(pos.x + 20, pos.y - 20, 8, 0, Math.PI * 2);
+                    ctx.fillStyle = '#e74c3c';
+                    ctx.fill();
+                    ctx.fillStyle = 'white';
+                    ctx.font = 'bold 10px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(agent.mailbox.length, pos.x + 20, pos.y - 20);
+                }
+                
+                // Label
+                ctx.fillStyle = '#2c3e50';
+                ctx.font = '12px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.fillText(agent.strId, pos.x, pos.y + 35);
+            });
+            
+            // Draw messages
+            model.messageAgents.forEach(msg => {
+                const pos = msg.getCurrentPosition();
+                
+                // Message glow
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, 15, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255, 217, 61, 0.3)';
+                ctx.fill();
+                
+                // Message circle
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, 10, 0, Math.PI * 2);
+                ctx.fillStyle = '#FFD93D';
+                ctx.fill();
+                ctx.strokeStyle = '#2c3e50';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                // Message icon
+                ctx.fillStyle = '#2c3e50';
+                ctx.font = 'bold 12px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('✉', pos.x, pos.y);
+            });
+        }
+        
+        function updateUI() {
+            if (!model) return;
+            document.getElementById('stepCount').textContent = model.stepCount;
+            document.getElementById('messagesSent').textContent = model.messagesSent;
+            document.getElementById('messagesDelivered').textContent = model.messagesDelivered;
+            document.getElementById('inTransit').textContent = model.messageAgents.length;
+        }
+        
+        function animate() {
+            draw();
+            updateUI();
+        }
+        
+        function doStep() {
+            if (model) {
+                model.step();
+                animate();
+                
+                // Check if animation is complete (no more messages and no scheduled messages)
+                if (model.messageAgents.length === 0 && model.scheduledMessages.length === 0) {
+                    if (isPlaying) {
+                        // Auto-pause when complete
+                        document.getElementById('playPause').click();
+                        console.log('Animation complete - paused automatically');
+                    }
+                }
+            }
+        }
+        
+        function updateScenarioDescription() {
+            const scenario = scenarios[currentScenario];
+            document.getElementById('scenarioDescription').textContent = scenario.description;
+        }
+        
+        function resetSimulation() {
+            if (isPlaying) {
+                document.getElementById('playPause').click();
+            }
+            model = new OrgModel(currentScenario);
+            window.model = model;
+            document.getElementById('log').innerHTML = '';
+            animate();
+        }
+        
+        // Controls
+        document.getElementById('playPause').addEventListener('click', () => {
+            isPlaying = !isPlaying;
+            const btn = document.getElementById('playPause');
+            
+            if (isPlaying) {
+                btn.textContent = 'Pause ⏸';
+                animationInterval = setInterval(doStep, speed);
+            } else {
+                btn.textContent = 'Play ▶';
+                clearInterval(animationInterval);
+            }
+        });
+        
+        document.getElementById('step').addEventListener('click', () => {
+            if (isPlaying) {
+                document.getElementById('playPause').click();
+            }
+            doStep();
+        });
+        
+        document.getElementById('reset').addEventListener('click', () => {
+            resetSimulation();
+        });
+        
+        document.getElementById('scenarioSelect').addEventListener('change', (e) => {
+            currentScenario = e.target.value;
+            resetSimulation();
+            updateScenarioDescription();
+        });
+        
+        document.getElementById('speed').addEventListener('input', (e) => {
+            speed = 2100 - parseInt(e.target.value);
+            const speedLabel = (2000 / speed).toFixed(1);
+            document.getElementById('speedLabel').textContent = speedLabel + 'x';
+            
+            if (isPlaying) {
+                clearInterval(animationInterval);
+                animationInterval = setInterval(doStep, speed);
+            }
+        });
+        
+        // Initialize
+        resetSimulation();
+        updateScenarioDescription();
+    </script>
+</body>
+</html>
