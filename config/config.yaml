@@ -1,0 +1,68 @@
+# ============================================================================
+# FILE: config/config.yaml
+# ============================================================================
+"""
+# ReceptiFlow AI - Application Configuration
+
+# Database Configuration
+database:
+  mongodb_uri: ${MONGODB_URI}
+  database_name: ${MONGODB_DATABASE}
+  collections:
+    prompts: "prompts"
+    clients: "clients"
+    vendors: "vendors"
+    conversations: "conversations"
+  connection_pool:
+    min_pool_size: 10
+    max_pool_size: 50
+  timeout:
+    connect_timeout_ms: 5000
+    server_selection_timeout_ms: 5000
+
+# LLM Configuration
+llm:
+  provider: "gemini"
+  api_key: ${LLM__GOOGLE_API_KEY}
+  model_name: ${LLM__MODEL_NAME}
+  temperature: ${LLM__TEMPERATURE}
+  max_tokens: ${LLM__MAX_TOKENS}
+  retry:
+    max_attempts: 3
+    backoff_seconds: 2
+
+# Agent Configuration
+agents:
+  confidence_threshold: 0.85
+  max_conversation_history: 50
+  response_timeout_seconds: 30
+  agent_identifiers:
+    l1_receptionist: "L1_RECEPTIONIST"
+    l2_sales: "L2_SALES"
+    l2_billing: "L2_BILLING"
+
+# Logging Configuration
+logging:
+  level: ${LOG_LEVEL}
+  file_path: ${LOG_FILE}
+  rotation:
+    max_bytes: 10485760  # 10MB
+    backup_count: 5
+  format: "[%(asctime)s] %(levelname)s [%(name)s] %(message)s"
+  date_format: "%Y-%m-%d %H:%M:%S"
+
+# Authentication Configuration
+authentication:
+  jwt:
+    secret_key: ${JWT_SECRET_KEY}
+    algorithm: ${JWT_ALGORITHM}
+    expiration_hours: ${JWT_EXPIRATION_HOURS}
+    refresh_expiration_hours: 168  # 7 days
+
+# Server Configuration
+server:
+  host: ${FLASK_HOST}
+  port: ${FLASK_PORT}
+  debug: ${FLASK_DEBUG}
+  environment: ${FLASK_ENV}
+"""

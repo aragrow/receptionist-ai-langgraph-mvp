@@ -1,0 +1,36 @@
+# ReceptiFlow AI - Python Dependencies
+
+# Web Framework
+Flask
+Flask-CORS
+
+# Database
+pymongo
+motor
+
+# Data Validation
+pydantic
+pydantic-settings
+
+# LLM Integration
+google-generativeai
+
+# Authentication & Security
+PyJWT
+cryptography
+
+# Environment & Configuration
+python-dotenv
+PyYAML
+
+# Date & Time
+python-dateutil
+pytz
+
+# Testing
+pytest
+pytest-asyncio
+pytest-cov
+
+# HTTP Library
+requests

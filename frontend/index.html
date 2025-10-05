@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ReceptiFlow AI - Customer Support</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Status Panel -->
+        <aside class="status-panel">
+            <h2 class="status-panel-title">System Status</h2>
+            
+            <div class="status-item">
+                <span class="status-label">Active Agent:</span>
+                <span class="status-value" id="active-agent">L1 Receptionist</span>
+            </div>
+            
+            <div class="status-item">
+                <span class="status-label">Confidence:</span>
+                <div class="confidence-meter">
+                    <div class="confidence-bar-container">
+                        <div class="confidence-bar" id="confidence-bar" style="width: 0%;"></div>
+                    </div>
+                    <span class="confidence-value" id="confidence-value">--</span>
+                </div>
+            </div>
+            
+            <div class="status-item">
+                <span class="status-label">Status:</span>
+                <span class="status-badge" id="status-badge">Ready</span>
+            </div>
+        </aside>
+        
+        <!-- Chat Container -->
+        <main class="chat-container">
+            <header class="chat-header">
+                <h1>ReceptiFlow AI</h1>
+                <p class="chat-subtitle">Intelligent Customer Support Assistant</p>
+            </header>
+            
+            <div class="chat-messages" id="chat-messages">
+                <div class="system-alert alert-info">
+                    <div class="alert-icon">ℹ️</div>
+                    <div class="alert-message">Welcome to ReceptiFlow AI. How can I assist you today?</div>
+                </div>
+            </div>
+            
+            <div class="chat-input-container">
+                <input 
+                    type="text" 
+                    id="user-input" 
+                    class="chat-input"
+                    placeholder="Type your message..." 
+                    autocomplete="off"
+                    autofocus
+                >
+                <button id="send-button" class="send-button">Send</button>
+            </div>
+        </main>
+    </div>
+    
+    <script src="app.js"></script>
+</body>
+</html>
