@@ -1,121 +1,91 @@
-# ============================================================================
-# FILE: src/agents/base_agent.py
-# ============================================================================
+# File: src/agents/base_agent.py
 """
-Abstract base agent class for ReceptiFlow AI.
-Defines the contract and common functionality for all agent types.
+BaseAgent - Abstract base class for all agents.
+
+This class defines the core contract that all specialized agents must implement.
+It provides common functionality for LLM interaction, conversation formatting,
+and output validation.
 """
 
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional
+
 from src.models import ConversationState, StructuredLLMOutput, AgentPrompt
 
 
 class BaseAgent(ABC):
-    """
-    Abstract base class for all ReceptiFlow AI agents.
-    Provides common functionality and enforces implementation contract.
-    """
+    """Abstract base class for all agent types."""
     
-    def __init__(
-        self,
-        name: str,
-        prompt_data: AgentPrompt,
-        coordinator: Optional[Any] = None
-    ):
+    def __init__(self, name: str, prompt_data: AgentPrompt, coordinator: Optional[Any] = None):
         """
-        Initialize base agent.
+        Initialize the base agent.
         
         Args:
             name: Agent instance name
             prompt_data: AgentPrompt containing system prompt and persona
-            coordinator: Reference to WorkerCoordinatorAgent (None in Phase 1)
+            coordinator: WorkerCoordinatorAgent instance for I/O operations
         """
         self._name = name
         self._prompt_data = prompt_data
-        self._coordinator = coordinator
+        self.coordinator = coordinator
     
     @property
     @abstractmethod
     def agent_name(self) -> str:
-        """
-        Agent identifier property.
-        Must be implemented by subclasses.
-        
-        Returns:
-            Agent name string (e.g., "L1_RECEPTIONIST")
-        """
-        raise NotImplementedError("Subclasses must implement agent_name property")
+        """Agent identifier (must be overridden)."""
+        pass
     
     @property
     @abstractmethod
     def agent_type(self) -> str:
-        """
-        Agent classification property.
-        Must be implemented by subclasses.
-        
-        Returns:
-            Agent type string (e.g., "CLASSIFIER", "EXECUTOR")
-        """
-        raise NotImplementedError("Subclasses must implement agent_type property")
+        """Agent classification (must be overridden)."""
+        pass
     
     @abstractmethod
     def process_request(self, state: ConversationState) -> StructuredLLMOutput:
         """
-        Main execution method for processing user requests.
-        Must be implemented by subclasses.
+        Main execution method - must be implemented by subclasses.
         
         Args:
             state: Current conversation state
             
         Returns:
-            StructuredLLMOutput with response and routing decision
+            StructuredLLMOutput with agent's response and routing decision
         """
-        raise NotImplementedError("Subclasses must implement process_request method")
+        raise NotImplementedError("Subclasses must implement process_request()")
     
     @abstractmethod
     def calculate_confidence(self, llm_output: str) -> float:
         """
-        Parse LLM output and extract confidence score.
-        Must be implemented by subclasses.
+        Parse LLM output for confidence score.
         
         Args:
-            llm_output: Raw LLM response string
+            llm_output: Raw LLM output string
             
         Returns:
             Confidence score (0.0-1.0)
         """
-        raise NotImplementedError("Subclasses must implement calculate_confidence method")
+        raise NotImplementedError("Subclasses must implement calculate_confidence()")
     
-    def _generate_llm_response(
-        self,
-        conversation_history: List[Dict[str, str]],
-        system_instruction: str
-    ) -> StructuredLLMOutput:
+    # ================== CONCRETE HELPER METHODS ==================
+    
+    def _generate_llm_response(self, conversation_history: List[Dict], system_instruction: str) -> StructuredLLMOutput:
         """
         Generate LLM response by delegating to coordinator.
-        Stub implementation for Phase 1 (will be functional in Phase 2).
         
         Args:
-            conversation_history: List of conversation messages
-            system_instruction: System prompt text
+            conversation_history: List of message dicts with 'role' and 'content'
+            system_instruction: System prompt for the LLM
             
         Returns:
-            StructuredLLMOutput (stub for Phase 1)
+            Validated StructuredLLMOutput
         """
-        if self._coordinator is None:
-            # Phase 1 stub: Return placeholder output
-            return StructuredLLMOutput(
-                response_text="Coordinator not initialized - Phase 1 stub",
-                confidence_score=0.0,
-                primary_intent="UNKNOWN",
-                next_action="CLARIFY_REQUEST"
-            )
+        if not self.coordinator:
+            raise RuntimeError("Coordinator not initialized - cannot generate LLM response")
         
-        # Phase 2+: Actual implementation will call coordinator
-        return self._coordinator.call_llm(conversation_history, system_instruction)
+        return self.coordinator.call_llm(conversation_history, system_instruction)
     
-    def _format_conversation_history(self, state: ConversationState) -> List[Dict[str, str]]:
+    def _format_conversation_history(self, state: ConversationState) -> List[Dict]:
         """
         Convert conversation state to LLM-compatible format.
         
@@ -123,39 +93,53 @@ class BaseAgent(ABC):
             state: Current conversation state
             
         Returns:
-            Formatted conversation history
+            List of message dicts formatted for LLM
         """
-        return state.conversation_history.copy()
+        formatted_history = []
+        
+        for message in state.conversation_history:
+            formatted_history.append({
+                "role": message.get("role", "user"),
+                "content": message.get("content", "")
+            })
+        
+        return formatted_history
     
-    def _validate_output(self, output: Dict[str, Any]) -> StructuredLLMOutput:
+    def _validate_output(self, output: Dict) -> StructuredLLMOutput:
         """
-        Validate LLM response using Pydantic model.
+        Validate LLM response using Pydantic.
         
         Args:
-            output: Raw output dictionary from LLM
+            output: Dict to validate
             
         Returns:
-            Validated StructuredLLMOutput instance
-            
-        Raises:
-            ValidationError: If output doesn't match schema
+            Validated StructuredLLMOutput
         """
-        return StructuredLLMOutput.model_validate(output)
+        try:
+            return StructuredLLMOutput.model_validate(output)
+        except Exception as e:
+            # Return safe fallback
+            return StructuredLLMOutput(
+                response_text="I need more information to help you properly.",
+                confidence_score=0.0,
+                primary_intent="UNKNOWN",
+                next_action="CLARIFY_REQUEST"
+            )
     
     def get_system_prompt(self) -> str:
         """
-        Retrieve agent's system prompt.
+        Return agent's system prompt.
         
         Returns:
-            System prompt text
+            System prompt string
         """
         return self._prompt_data.system_prompt
     
     def get_persona(self) -> str:
         """
-        Retrieve agent's persona description.
+        Return agent's persona description.
         
         Returns:
-            Persona description text
+            Persona description string
         """
         return self._prompt_data.persona_description
