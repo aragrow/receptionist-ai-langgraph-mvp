@@ -80,8 +80,8 @@ ReceptiFlow-AI/
 **Requirements:**
 - MUST inject `client_id` into document
 - MUST generate unique `_id` if not provided
-- MUST set `created_at` to `datetime.now(datetime.UTC)`
-- MUST set `updated_at` to `datetime.now(datetime.UTC)`
+- MUST set `created_at` to `datetime.now(datetime.now(datetime.UTC))`
+- MUST set `updated_at` to `datetime.now(datetime.now(datetime.UTC))`
 - Return inserted document's `_id`
 - Log operation with client_id and collection
 - Handle duplicate key errors gracefully
@@ -113,7 +113,7 @@ ReceptiFlow-AI/
 
 **Requirements:**
 - MUST inject `{"client_id": client_id}` into query filter
-- MUST update `updated_at` to `datetime.now(datetime.UTC)` in updates
+- MUST update `updated_at` to `datetime.now(datetime.now(datetime.UTC))` in updates
 - Return count of modified documents
 - Log update operation with affected count
 - Use `$set` operator for updates
@@ -819,7 +819,7 @@ OUTPUT FORMAT (MUST BE VALID JSON):
 
 ### Mandatory Requirements
 - ✅ All database operations include client_id filter
-- ✅ All timestamps use `datetime.now(datetime.UTC)`
+- ✅ All timestamps use `datetime.now(datetime.now(datetime.UTC))`
 - ✅ All LLM outputs validated with Pydantic V2
 - ✅ Confidence threshold set to 0.85
 - ✅ JWT validation on all requests
@@ -876,7 +876,7 @@ OUTPUT FORMAT (MUST BE VALID JSON):
 
 - **NEVER** query database without client_id filter
 - **ALWAYS** validate LLM output with Pydantic
-- **ALWAYS** use `datetime.now(datetime.UTC)` for timestamps
+- **ALWAYS** use `datetime.now(datetime.now(datetime.UTC))` for timestamps
 - **ALWAYS** handle LLM API errors gracefully
 - **ALWAYS** log state transitions
 - **ALWAYS** enforce confidence threshold (0.85)

@@ -19,7 +19,7 @@
 - **Database**: MongoDB (with strict client_id segregation)
 - **LLM**: Gemini SDK
 - **Authentication**: JWT-based (mandatory)
-- **Time Handling**: `datetime.now(datetime.UTC)` (not deprecated `utcnow()`)
+- **Time Handling**: `datetime.now(datetime.now(datetime.UTC))` (not deprecated `utcnow()`)
 
 ### 3. Critical Design Patterns
 - **Single Responsibility Principle**: Each class has one focused purpose
@@ -235,7 +235,7 @@ Centered messages with distinct backgrounds:
 ## Coding Standards
 
 ### Mandatory Rules
-1. **Time Handling**: Use `datetime.now(datetime.UTC)` exclusively
+1. **Time Handling**: Use `datetime.now(datetime.now(datetime.UTC))` exclusively
 2. **Data Models**: All models use Pydantic V2
 3. **File Structure**: Each class in its own file
 4. **Method Simplicity**: Complex methods broken into private helper methods
@@ -322,7 +322,7 @@ class BaseAgent:
 
 ## Critical Reminders
 
-⚠️ **NEVER** use deprecated `datetime.utcnow()`  
+⚠️ **NEVER** use deprecated `datetime.now(datetime.UTC)now()`  
 ⚠️ **ALWAYS** filter database queries by `client_id`  
 ⚠️ **ALWAYS** validate JWT on API endpoints  
 ⚠️ **ALWAYS** use Pydantic V2 for data validation  

@@ -20,8 +20,8 @@ Agent Hierarchy:
 
 from src.agents.base_agent import BaseAgent
 from src.agents.l1_receptionist import L1ReceptionistAgent
-from src.agents.l2_sales_agent import L2SalesAgent
-from src.agents.l2_billing_agent import L2BillingAgent
+from src.agents.l2_sales import L2SalesAgent
+from src.agents.l2_billing import L2BillingAgent
 
 __all__ = [
     'BaseAgent',

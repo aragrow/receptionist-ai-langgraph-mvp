@@ -1247,3 +1247,6824 @@ index 0000000..abf6093
 \ No newline at end of file
 ```
 
+
+---
+## Branch: dev-8
+**Created:** 2025-10-04 23:02:02  
+**Commit Message:** Mid Phase 2 and Phase 3
+
+### Files Changed:
+```
+ config/config.yaml                                 |   68 ++
+ docs/Modular File Hierachy and Responsabiities.pdf |  Bin 31106 -> 0 bytes
+ docs/Project Plan.md                               |  289 -----
+ docs/phase0.md                                     |  280 +++++
+ docs/phase1.md                                     |  521 +++++++++
+ docs/phase3.md                                     |  889 ++++++++++++++++
+ docs/phase4.md                                     | 1111 ++++++++++++++++++++
+ docs/phase5.md                                     |  885 ++++++++++++++++
+ docs/receptiflow-instructions.md                   |  334 ++++++
+ frontend/app.js                                    |  291 +++++
+ frontend/index.html                                |   66 ++
+ frontend/styles.css                                |  351 +++++++
+ requirements.txt                                   |   36 +
+ scripts/__init__.py                                |   12 +
+ scripts/seed_db.py                                 |  534 ++++++++++
+ src/__init__.py                                    |   10 +
+ src/agents/__init__.py                             |   31 +
+ src/agents/base_agent.py                           |  161 +++
+ src/agents/l1_receptionist.py                      |   60 ++
+ src/agents/l2_billing_agent.py                     |   77 ++
+ src/agents/l2_sales_agent.py                       |   60 ++
+ src/models.py                                      |  199 ++++
+ src/server.py                                      |  106 ++
+ src/utils.py                                       |  246 +++++
+ 24 files changed, 6328 insertions(+), 289 deletions(-)
+```
+
+### Code Changes:
+```diff
+diff --git a/config/config.yaml b/config/config.yaml
+new file mode 100644
+index 0000000..69d8a74
+--- /dev/null
++++ b/config/config.yaml
+@@ -0,0 +1,68 @@
++# ============================================================================
++# FILE: config/config.yaml
++# ============================================================================
++"""
++# ReceptiFlow AI - Application Configuration
++
++# Database Configuration
++database:
++  mongodb_uri: ${MONGODB_URI}
++  database_name: ${MONGODB_DATABASE}
++  collections:
++    prompts: "prompts"
++    clients: "clients"
++    vendors: "vendors"
++    conversations: "conversations"
++  connection_pool:
++    min_pool_size: 10
++    max_pool_size: 50
++  timeout:
++    connect_timeout_ms: 5000
++    server_selection_timeout_ms: 5000
++
++# LLM Configuration
++llm:
++  provider: "gemini"
++  api_key: ${LLM__GOOGLE_API_KEY}
++  model_name: ${LLM__MODEL_NAME}
++  temperature: ${LLM__TEMPERATURE}
++  max_tokens: ${LLM__MAX_TOKENS}
++  retry:
++    max_attempts: 3
++    backoff_seconds: 2
++
++# Agent Configuration
++agents:
++  confidence_threshold: 0.85
++  max_conversation_history: 50
++  response_timeout_seconds: 30
++  agent_identifiers:
++    l1_receptionist: "L1_RECEPTIONIST"
++    l2_sales: "L2_SALES"
++    l2_billing: "L2_BILLING"
++
++# Logging Configuration
++logging:
++  level: ${LOG_LEVEL}
++  file_path: ${LOG_FILE}
++  rotation:
++    max_bytes: 10485760  # 10MB
++    backup_count: 5
++  format: "[%(asctime)s] %(levelname)s [%(name)s] %(message)s"
++  date_format: "%Y-%m-%d %H:%M:%S"
++
++# Authentication Configuration
++authentication:
++  jwt:
++    secret_key: ${JWT_SECRET_KEY}
++    algorithm: ${JWT_ALGORITHM}
++    expiration_hours: ${JWT_EXPIRATION_HOURS}
++    refresh_expiration_hours: 168  # 7 days
++
++# Server Configuration
++server:
++  host: ${FLASK_HOST}
++  port: ${FLASK_PORT}
++  debug: ${FLASK_DEBUG}
++  environment: ${FLASK_ENV}
++"""
+\ No newline at end of file
+diff --git a/docs/Modular File Hierachy and Responsabiities.pdf b/docs/Modular File Hierachy and Responsabiities.pdf
+deleted file mode 100644
+index 60521e0..0000000
+Binary files a/docs/Modular File Hierachy and Responsabiities.pdf and /dev/null differ
+diff --git a/docs/Project Plan.md b/docs/Project Plan.md
+deleted file mode 100644
+index a8974f3..0000000
+--- a/docs/Project Plan.md	
++++ /dev/null
+@@ -1,289 +0,0 @@
+-# Agentic Receptionist Application Development Plan (Updated)
+-This plan is broken into five logical, sequential ## Phases. Each ## Phase builds upon the previous one to create a complete, verifiable, and scalable agentic system with a clear Graphic User Interface (GUI).
+-
+-## Phase 1: Setup, Data Layer, and Base Agent Structure
+-This ## Phase establishes the foundational environment and the required data persistence and object models, using Pydantic V2 for data validation and modern, timezone-aware datetime objects for auditing.
+-
+-### 1.1 Project Setup, Dependencies, and Configuration (Updated)
+-Environment: Python.
+-
+-Data Models: Pydantic V### 2.
+-
+-Database: MongoDB (or compatible driver).
+-
+-LLM Integration: Gemini SDK.
+-
+-Configuration: MANDATORY: Implement configuration loading using environment variables (e.g., via a .env file) for securing the Gemini API Key, MongoDB Connection String, and the JWT Signing Secret (for token validation).
+-
+-Authentication: MANDATORY: Include dependencies for handling JWTs (e.g., PyJWT).
+-
+-Logging: Set up a centralized Python logging utility to track critical events (agent switches, confidence scores, LLM errors).
+-
+-### 1.2 Data Models and Schemas (Pydantic V2)
+-Define the core data structures that will be persisted in MongoDB and passed between agents.
+-
+-Data Model
+-
+-Persistence (MongoDB Collection)
+-
+-Key Fields
+-
+-Auditing
+-
+-AgentPrompt
+-
+-prompts
+-
+-_id (unique ID), agent_name, system_prompt, persona_description
+-
+-created_at, updated_at (timezone-aware datetime)
+-
+-Client/Vendor
+-
+-clients, vendors
+-
+-_id (unique ID), id (business ID), name, account_status, account_history (JSON string)
+-
+-created_at, updated_at (timezone-aware datetime)
+-
+-ConversationState
+-
+-(Passed between agents/in-memory)
+-
+-client_id (Extracted from JWT), current_agent, history (list of messages), internal_route_flag
+-
+-N/A
+-
+-### 1.3 Core Agent Base Class Creation
+-Create the fundamental BaseAgent class to enforce structural consistency. Agents will now require the Worker Coordinator instance.
+-```
+-class BaseAgent:
+-    Agents now rely on the Coordinator for all external I/O (LLM, DB)
+-    def __init__(self, name: str, prompt_data: dict, coordinator):
+-        # ... initialization (load system prompt, set name)
+-        self.coordinator = coordinator # Reference to the WorkerCoordinatorAgent
+-
+-    1. Mandatory method for all agents
+-    def _generate_llm_response(self, conversation_history: list, system_instruction: str) -> dict:
+-        """Delegates the LLM API call to the Worker Coordinator."""
+-        # return self.coordinator.call_llm(conversation_history, system_instruction)
+-
+-    2. Main execution method (to be overridden)
+-    def process_request(self, state: ConversationState) -> dict:
+-        """Processes the request, generates a response, calculates confidence, and determines the next agent."""
+-
+-    3. Confidence Calculation
+-    def calculate_confidence(self, llm_output: str) -> float:
+-        """Parses LLM output (must be designed to output a confidence metric) to return float (0.0 to ### 1.0)."""
+-```
+-
+-### 1.4 Initial Data Seeding (New Component)
+-Create a script (seed_db.py) to initialize the MongoDB database.
+-
+-Requirement: This script must insert the three required AgentPrompt records (L1, L2 Sales, L2 Billing) into the prompts collection, ensuring each record has a unique _id and correct created_at timestamp.
+-
+-## Phase 2: Specific Agent Implementation and Confidence Logic
+-Implement the specific business logic and prompt engineering for each agent.
+-
+-### 2.1 Agent Inheritance and Responsibilities
+-L1Receptionist(BaseAgent):
+-
+-Intent: Primary entry point. Determines intent (Sales, Billing, or Clarify).
+-
+-Logic: Reroutes to L2 agents if confidence ≥85%. Sends clarification request if confidence <85%. Handles internal reroutes back from L2 agents.
+-
+-L2SalesAgent(BaseAgent):
+-
+-Intent: Handles sales inquiries (discounts, new purchases, etc.).
+-
+-Logic: Can ONLY respond to the client or finish the conversation.
+-
+-L2BillingAgent(BaseAgent):
+-
+-Intent: Handles billing inquiries (invoices, account status, payments).
+-
+-Logic: Can respond to the client, finish, or initiate an internal reroute back to L1 if the request requires Sales input (e.g., discounts).
+-
+-### 2.2 LLM Prompt Engineering
+-Design the system prompts to enforce specific, structured JSON output that must contain the response, confidence, and intended action, as detailed in the Intent Determination Strategy below (Phase 2.3).
+-
+-### 2.3 Intent Determination Strategy and Routing Logic
+-The agents will determine intent and next action using the LLM's structured output capability to ensure routing is unambiguous and machine-readable.
+-
+-#### A. Universal Agent Output Schema
+-All agents must be prompted to return a standardized JSON object that the Orchestrator will consume. The Worker Coordinator will enforce this schema:
+-```
+-{
+-  "response_text": "string (the message for the client)",
+-  "confidence_score": "float (0.0 to ### 1.0)",
+-  "primary_intent": "string (one of: SALES, BILLING, CLARIFY, UNKNOWN)",
+-  "next_action": "string (one of: ROUTE_SALES, ROUTE_BILLING, INTERNAL_L1_TRANSFER, RESPOND_TO_CLIENT, CLARIFY_REQUEST, FINISH)"
+-}
+-```
+-
+-
+-#### B. Agent-Specific Logic
+-Agent
+-
+-Core Responsibility
+-
+-Routing Decisions (Next Action)
+-
+-L1 Receptionist
+-
+-Classification & External Routing. Determines if the user's need is Sales, Billing, or requires clarification.
+-
+-ROUTE_SALES, ROUTE_BILLING, CLARIFY_REQUEST (if confidence fails or intent is vague).
+-
+-L2 Sales Agent
+-
+-Execution & Final Response. Handles sales, discounts, and purchase follow-up.
+-
+-RESPOND_TO_CLIENT, FINISH, or CLARIFY_REQUEST (if confidence fails). Cannot route to L1/Billing.
+-
+-L2 Billing Agent
+-
+-Execution & Internal Routing. Handles invoices, payments, and account status.
+-
+-RESPOND_TO_CLIENT, FINISH, INTERNAL_L1_TRANSFER (if Sales issue is raised), or CLARIFY_REQUEST (if confidence fails).
+-
+-#### C. Orchestrator Routing Rules (Priority Order)
+-The Orchestrator applies strict rules based on the JSON output from the agent:
+-
+-Confidence Override (Universal): If the agent returns confidence_score < 0.85, the Orchestrator ignores the recommended action. The conversation state is updated to send the agent's response_text to the client as a clarification request, and the active_agent remains the current agent.
+-
+-External Transfer (L1 Output): If the action is ROUTE_SALES or ROUTE_BILLING, the active_agent is switched to the corresponding L2 agent.
+-
+-Internal Transfer (L2 Billing Output): If the action is INTERNAL_L1_TRANSFER, the active_agent is switched back to the L1Receptionist.
+-
+-Client Response: If the action is RESPOND_TO_CLIENT or FINISH, the response is displayed, and the active_agent remains unchanged (ready for the next user input).
+-
+-## Phase 3: Conversation State Manager, Worker Coordinator, and Orchestration
+-Implement the central engine, the new Coordinator for I/O, and the flow control logic.
+-
+-### 3.1 State Manager (Orchestrator) (Updated)
+-Initialization: Instantiates the single WorkerCoordinatorAgent. Loads all agent prompts from MongoDB using the Coordinator, and instantiates all agent classes, passing the Coordinator instance to each one.
+-
+-Authentication: MANDATORY: Must include a method to decode and validate the incoming JWT (using the secret from config) and extract the client_id claim, which is then passed into the ConversationState.
+-
+-State Machine: Implements the core logic for transition rules:
+-
+-L1 → L2 Sales (External route)
+-
+-L1 → L2 Billing (External route)
+-
+-L2 Billing → L1 (Internal route)
+-
+-Agent → Agent (Clarify)
+-
+-Logging: Must log all state transitions, active agents, and confidence scores.
+-
+-### 3.2 State Passing Mechanism
+-Ensure the full ConversationState (including entire history) is passed as the single source of truth when calling agent.process_request(state). This allows agents to maintain context across turns and internal hops.
+-
+-### 3.3 Worker Coordinator Agent (New Component) (Updated)
+-The WorkerCoordinatorAgent is a non-conversational utility class responsible for all data and external communication integrity.
+-
+-Database Handler Methods (db_handler):
+-
+-Data Segregation: All CRUD methods (create_record, read_record, update_record, delete_record) MUST accept the client_id and include it in the query/document structure to ensure strict data partitioning (i.e., external applications only access records associated with their client_id).
+-
+-create_record(client_id, collection, data): Handles insertion of new records (e.g., prompts, clients), ensuring _id, created_at/updated_at, and client_id are set correctly.
+-
+-read_record(client_id, collection, query): Retrieves data, filtering by client_id.
+-
+-update_record(client_id, collection, query, updates): Updates existing records, filtering by client_id and refreshing updated_at.
+-
+-delete_record(client_id, collection, query): Deletes records, filtering by client_id.
+-
+-External/LLM Handler Methods (llm_handler):
+-
+-call_llm(history, system_prompt): Handles all interaction with the Gemini SDK, including API keys, error handling, and returning the structured JSON output to the calling Agent.
+-
+-LLM Validation (MVP Critical): MUST use Pydantic V2 to validate the structured JSON output from the LLM. If the LLM returns malformed JSON, the Coordinator must catch the error, log it, and return a standardized fail message (e.g., 0% confidence, CLARIFY_REQUEST action) to the Orchestrator.
+-
+-Future Extension: Can handle external API calls (e.g., checking a client's status).
+-
+-## Phase 4: Web Application (Graphic UX) and Orchestration
+-This Phase implements the GUI and the web server layer to host the Python logic.
+-
+-### 4.1 Web Server Implementation (Updated)
+-Implement a simple Python web server (e.g., Flask or similar) to expose a single API endpoint (e.g., /chat) that accepts user input and returns the updated conversation state and new messages.
+-
+-Authentication Middleware: MANDATORY: Implement a middleware or decorator on the /chat endpoint to:
+-
+-Require a valid JWT in the request headers (e.g., Authorization: Bearer <token>).
+-
+-Validate the JWT using the configured secret.
+-
+-Extract the client_id from the decoded token.
+-
+-Pass the extracted client_id to the Orchestrator for processing.
+-
+-Return a 401 Unauthorized response if the token is missing or invalid.
+-
+-### 4.2 Graphic UX Implementation (Frontend Requirements)
+-The frontend must adhere to the Transparent Web Chat Interface design to visualize the agent flow clearly:
+-
+-#### A. Status Panel (Persistent Display)
+-A dedicated, persistent area must display:
+-
+-Active Agent: Current agent handling the request (e.g., L2 Billing Agent).
+-
+-Confidence Meter & Status: A visual indicator showing the latest confidence score and status (Green: PROCEED (>= 85%) or Red/Yellow: CLARIFY (< 85%)).
+-
+-#### B. Message Distinction and Visualization
+-User Messages: Right-aligned bubble (e.g., blue background).
+-
+-Agent Responses: Left-aligned bubble (e.g., light background). Agent name must be displayed above the bubble.
+-
+-Low Confidence Visualization: If the agent's confidence is low, the response bubble should have a clear yellow/red border and the response text should clearly frame a Clarification Request.
+-
+-#### C. Rerouting Notifications (System Alerts)
+-System Alert Bubbles (centered messages, distinct background colors) must be used to show state transitions:
+-
+-Action
+-
+-Notification Text Example
+-
+-Visual Style
+-
+-L1 REROUTE
+-
+-→ System Handover: L1 identified 'Sales' intent. Rerouting to L2 Sales Agent.
+-
+-Centered, green background.
+-
+-INTERNAL REROUTE
+-
+-← Internal Handover: L2 Billing requires Sales input. Sending back to L1 for classification.
+-
+-Centered, blue background.
+-
+-CLARIFY (Action)
+-
+-△ ATTENTION: Agent confidence is low (78%). Please provide more detail.
+-
+-Centered, yellow background, bold text.
+-
+-## Phase 5: Verification and Test Script
+-This final ## Phase ensures the system meets all functional and non-functional requirements.
+-
+-### 5.1 Verification Script Requirements
+-A test script must be created that simulates three distinct conversational flows:
+-
+-Direct Sales Intent (L1 → L2 Sales): User asks a clear sales question. (Verify: Confidence ≥85%, correct L2 routing).
+-
+-Low Confidence Clarification (L1 → L1): User provides vague or ambiguous input. (Verify: Confidence <85%, system sends clarification, agent remains L1).
+-
+-Complex Internal Reroute (L1 → L2 Billing → L1 → L2 Sales): User asks for an invoice (Billing) and a discount (Sales). (Verify: State is passed, L2 Billing initiates internal transfer back to L1, and L1 correctly routes the secondary intent to L2 Sales).
+-
+-Security/Segregation Test: Simulate two different client_ids (using two different JWTs) attempting to access conversation data. (Verify: Data is strictly segregated; one client cannot retrieve the other's conversation history).
+-
+-### 5.2 Confidence and Audit Verification
+-Verify that the _id, created_at, and updated_at fields are correctly populated for all records in MongoDB.
+-
+-Verify that the confidence score is calculated and displayed correctly for every agent decision on the GUI.
+-
+-### Modular File Hierarchy and Responsibilities
+-Read the PDF Modular File Hierarchy and Responsibilities.pdf
+\ No newline at end of file
+diff --git a/docs/phase0.md b/docs/phase0.md
+new file mode 100644
+index 0000000..e51e71c
+--- /dev/null
++++ b/docs/phase0.md
+@@ -0,0 +1,280 @@
++# Phase 0: Flask API & Chat Window Setup - Implementation Documentation
++
++## Overview
++This phase establishes the foundational web server and frontend chat interface for the ReceptiFlow AI system. This is a prerequisite setup phase before implementing the core agent architecture.
++
++---
++
++## 🎯 Phase 0 Objectives
++
++1. Create basic Flask web server with placeholder endpoints
++2. Implement simple HTML/CSS/JS chat interface
++3. Establish project structure and configuration templates
++4. Set up development environment requirements
++5. Provide health check and basic API connectivity
++
++---
++
++## 📁 Required File Structure
++
++```
++ReceptiFlow-AI/
++├── .env.example                 # Environment variables template
++├── requirements.txt             # Python dependencies
++├── README.md                    # Project documentation
++├── src/
++│   ├── __init__.py             # Package initialization
++│   └── server.py               # Flask web server
++└── frontend/
++    ├── index.html              # Chat interface HTML
++    ├── styles.css              # UI styling
++    └── app.js                  # Frontend JavaScript
++```
++
++---
++
++## 📋 File Specifications
++
++### 1. `.env.example`
++**Purpose:** Template for environment configuration  
++**Required Variables:**
++- `LLM__GOOGLE_API_KEY`: API key for Google Gemini LLM
++- `MONGODB_URI`: MongoDB connection string
++- `MONGODB_DATABASE`: Database name
++- `JWT_SECRET_KEY`: Secret key for JWT token signing
++- `JWT_ALGORITHM`: JWT algorithm (default: HS256)
++- `JWT_EXPIRATION_HOURS`: Token expiration time
++- `FLASK_ENV`: Development or production environment
++- `FLASK_DEBUG`: Debug mode flag
++- `FLASK_HOST`: Server host address
++- `FLASK_PORT`: Server port number
++- `LOG_LEVEL`: Logging level (INFO, DEBUG, etc.)
++- `LOG_FILE`: Log file path
++
++### 2. `requirements.txt`
++**Purpose:** Python package dependencies  
++**Required Packages:**
++- Flask 3.0.0 (web framework)
++- Flask-CORS 4.0.0 (cross-origin support)
++- pymongo 4.6.1 (MongoDB driver)
++- motor 3.3.2 (async MongoDB driver)
++- pydantic 2.5.3 (data validation)
++- pydantic-settings 2.1.0 (settings management)
++- google-generativeai 0.3.2 (Gemini SDK)
++- PyJWT 2.8.0 (JWT handling)
++- cryptography 41.0.7 (encryption)
++- python-dotenv 1.0.0 (environment management)
++- python-dateutil 2.8.2 (date utilities)
++- pytz 2023.3 (timezone handling)
++- pytest 7.4.3 (testing framework)
++- pytest-asyncio 0.21.1 (async testing)
++- pytest-cov 4.1.0 (code coverage)
++- requests 2.31.0 (HTTP library)
++
++### 3. `README.md`
++**Purpose:** Project documentation and quick start guide  
++**Required Sections:**
++- Project title and description
++- Current phase status (Phase 0)
++- Quick start instructions
++- Project structure overview
++- Architecture overview (brief)
++- Technical stack listing
++- Next steps (Phases 1-5)
++
++### 4. `src/__init__.py`
++**Purpose:** Package initialization  
++**Required Content:**
++- Package docstring
++- Version number (`__version__ = "0.1.0"`)
++- Phase identifier (`__phase__ = "Phase 0 - Setup"`)
++
++### 5. `src/server.py`
++**Purpose:** Flask web server with basic API endpoints  
++**Required Class:** `ReceptiFlowServer`
++
++**Class Methods:**
++- `__init__()`: Initialize Flask app, set template/static folders, enable CORS, register routes
++- `_register_routes()`: Define route handlers
++- `run()`: Start the Flask server with configurable host/port
++
++**Required Routes:**
++- `GET /`: Serve main chat interface (index.html)
++- `POST /chat`: Placeholder chat endpoint (returns mock response with status, message, agent, confidence, timestamp)
++- `GET /health`: Health check endpoint (returns status and phase info)
++
++**Technical Requirements:**
++- Use `datetime.now(datetime.now(datetime.UTC))` for timestamps (not deprecated `utcnow()`)
++- Template folder: `../frontend`
++- Static folder: `../frontend`
++- Return JSON responses for API endpoints
++- Include timestamp in ISO format for all responses
++
++### 6. `frontend/index.html`
++**Purpose:** Main chat interface UI  
++**Required Sections:**
++
++**A. Status Panel (Persistent Display)**
++- Active Agent display (default: "L1 Receptionist")
++- Confidence meter (visual bar with percentage)
++- Status badge (Ready/Processing/Error)
++
++**B. Chat Container**
++- Chat header with title and subtitle
++- Scrollable message area
++- System welcome message on load
++
++**C. Chat Input**
++- Text input field with placeholder
++- Send button
++- Auto-focus on input field
++
++**UI Requirements:**
++- Responsive design
++- Clear visual distinction between user and agent messages
++- System alerts should be centered with distinct styling
++- Confidence meter should use color coding (green ≥85%, yellow/red <85%)
++
++### 7. `frontend/styles.css`
++**Purpose:** UI styling and visual design  
++**Required Styles:**
++
++**A. Layout**
++- Full-height container with flexbox
++- Two-column layout (status panel + chat)
++- Responsive breakpoints for mobile
++
++**B. Status Panel**
++- Fixed position or sticky header
++- Clear visual hierarchy for status items
++- Confidence meter with animated bar
++- Color-coded status badges
++
++**C. Chat Messages**
++- User messages: right-aligned, blue background
++- Agent messages: left-aligned, light gray background
++- System alerts: centered, distinct background colors
++- Message headers showing agent name
++- Smooth scrolling behavior
++
++**D. Input Area**
++- Fixed bottom position
++- Flex layout for input + button
++- Focus states and hover effects
++- Disabled state styling
++
++**E. Color Scheme**
++- Professional, clean design
++- High contrast for readability
++- Confidence indicators: Green (≥85%), Yellow/Red (<85%)
++- System alerts: Green (success), Blue (info), Yellow (warning)
++
++### 8. `frontend/app.js`
++**Purpose:** Frontend JavaScript logic  
++**Required Functions:**
++
++**A. Event Handlers**
++- `handleSendMessage()`: Capture user input, send to /chat endpoint, display response
++- `handleKeyPress()`: Send message on Enter key
++- Button click listener for send action
++
++**B. UI Update Functions**
++- `updateStatusPanel()`: Update active agent, confidence meter, status badge
++- `appendMessage()`: Add message bubble to chat (user/agent/system)
++- `updateConfidenceMeter()`: Animate confidence bar and update percentage
++- `scrollToBottom()`: Auto-scroll chat to latest message
++
++**C. API Communication**
++- `sendChatMessage()`: POST request to /chat endpoint
++- Error handling for network failures
++- Loading state management
++
++**D. Initialization**
++- Add event listeners on DOM load
++- Focus input field on page load
++- Display welcome message
++
++**Technical Requirements:**
++- Use Fetch API for HTTP requests
++- Handle JSON responses
++- Implement proper error handling
++- Use modern ES6+ JavaScript syntax
++- No external dependencies (vanilla JS only)
++
++---
++
++## ✅ Phase 0 Completion Criteria
++
++- [ ] All 8 files created with correct structure
++- [ ] Flask server starts without errors
++- [ ] Health endpoint returns 200 OK
++- [ ] Chat interface loads in browser
++- [ ] Send button triggers API call
++- [ ] Placeholder response displays in chat
++- [ ] Status panel shows default values
++- [ ] No console errors in browser
++- [ ] Requirements.txt includes all dependencies
++- [ ] .env.example has all required variables
++- [ ] README.md provides clear setup instructions
++
++---
++
++## 🚀 Quick Start Instructions
++
++1. **Install Dependencies:**
++   ```bash
++   pip install -r requirements.txt
++   ```
++
++2. **Configure Environment:**
++   ```bash
++   cp .env.example .env
++   # Edit .env with actual values
++   ```
++
++3. **Run Server:**
++   ```bash
++   python src/server.py
++   ```
++
++4. **Access Interface:**
++   Open browser to `http://localhost:5000`
++
++---
++
++## 🔄 Next Steps After Phase 0
++
++Once Phase 0 is complete and verified:
++
++- **Phase 1:** Implement data models (Pydantic V2), utilities, base agent structure, MongoDB setup
++- **Phase 2:** Develop agent business logic (L1, L2 Sales, L2 Billing)
++- **Phase 3:** Build orchestrator and state machine
++- **Phase 4:** Integrate full web application with JWT authentication
++- **Phase 5:** Testing and verification
++
++---
++
++## 📝 Implementation Notes
++
++- This phase focuses on **infrastructure setup only**
++- No actual agent logic is implemented yet
++- Placeholder responses simulate future agent behavior
++- All timestamps must use `datetime.now(datetime.now(datetime.UTC))`
++- Follow single responsibility principle for all classes
++- Keep methods simple and focused
++- Each class should reside in its own file (except for Phase 0 simplicity)
++
++---
++
++## ⚠️ Critical Reminders
++
++- Do NOT use deprecated `datetime.now(datetime.UTC)now()`
++- Use Pydantic V2 syntax (preparation for Phase 1)
++- CORS must be enabled for local development
++- All JSON responses must include timestamps
++- Error handling should be implemented for API calls
++- UI should be accessible and keyboard-navigable
++
++---
++
++*This documentation serves as the specification for Phase 0 implementation. All code generation must adhere to these requirements.*
+\ No newline at end of file
+diff --git a/docs/phase1.md b/docs/phase1.md
+new file mode 100644
+index 0000000..34c8236
+--- /dev/null
++++ b/docs/phase1.md
+@@ -0,0 +1,521 @@
++# Phase 1: Foundations and Data Layer - Implementation Documentation
++
++## Overview
++This phase establishes the foundational data models, configuration management, logging infrastructure, and base agent architecture. All components must use Pydantic V2 for data validation and timezone-aware datetime objects for auditing.
++
++---
++
++## 🎯 Phase 1 Objectives
++
++1. Implement configuration loading system with environment variables
++2. Set up centralized logging infrastructure
++3. Define all Pydantic V2 data models for database and state management
++4. Create base agent architecture with abstract classes
++5. Implement MongoDB database seeding script
++6. Establish project-wide utilities and helpers
++
++---
++
++## 📁 Required File Structure
++
++```
++ReceptiFlow-AI/
++├── config/
++│   └── config.yaml              # Application configuration settings
++├── src/
++│   ├── __init__.py
++│   ├── utils.py                 # Configuration & logging utilities
++│   ├── models.py                # Pydantic V2 data models
++│   └── agents/
++│       ├── __init__.py
++│       ├── base_agent.py        # Abstract base agent class
++│       ├── l1_receptionist.py   # L1 agent (stub)
++│       ├── l2_sales_agent.py    # L2 Sales agent (stub)
++│       └── l2_billing_agent.py  # L2 Billing agent (stub)
++├── scripts/
++│   ├── __init__.py
++│   └── seed_db.py               # Database seeding utility
++└── logs/
++    └── .gitkeep                 # Ensure logs directory exists
++```
++
++---
++
++## 📋 File Specifications
++
++### 1. `config/config.yaml`
++**Purpose:** Application-wide configuration settings  
++**Required Sections:**
++
++**A. Database Configuration**
++- MongoDB connection settings
++- Database name
++- Collection names (prompts, clients, vendors, conversations)
++- Connection pool settings
++- Timeout configurations
++
++**B. LLM Configuration**
++- Gemini API settings
++- Model name/version
++- Temperature settings
++- Max token limits
++- Retry configurations
++
++**C. Agent Configuration**
++- Confidence threshold (0.85)
++- Max conversation history length
++- Response timeout settings
++- Agent names and identifiers
++
++**D. Logging Configuration**
++- Log levels (DEBUG, INFO, WARNING, ERROR)
++- Log file paths
++- Rotation settings
++- Format specifications
++
++**E. Authentication Configuration**
++- JWT settings (algorithm, expiration)
++- Token refresh settings
++
++---
++
++### 2. `src/utils.py`
++**Purpose:** Configuration loading and logging setup utilities  
++**Required Class:** `ConfigurationManager`
++
++**Class Methods:**
++- `__init__()`: Initialize configuration manager
++- `load_config()`: Load from config.yaml and environment variables
++- `get()`: Retrieve configuration value by key path (e.g., "database.mongodb_uri")
++- `validate_config()`: Ensure all required configuration keys exist
++- `_merge_env_vars()`: Override YAML config with environment variables
++
++**Required Class:** `LoggingManager`
++
++**Class Methods:**
++- `__init__()`: Initialize logging manager
++- `setup_logging()`: Configure Python logging system
++- `get_logger()`: Return configured logger instance for a module
++- `_create_file_handler()`: Create rotating file handler
++- `_create_console_handler()`: Create console output handler
++- `_get_log_format()`: Return log format string
++
++**Technical Requirements:**
++- Use `python-dotenv` for .env file loading
++- Use `PyYAML` for YAML parsing
++- Support nested configuration access with dot notation
++- Implement singleton pattern for configuration manager
++- Use `logging.handlers.RotatingFileHandler` for log rotation
++- Create logs directory if it doesn't exist
++- Default log format: `[%(asctime)s] %(levelname)s [%(name)s] %(message)s`
++
++---
++
++### 3. `src/models.py`
++**Purpose:** All Pydantic V2 data models  
++**Required Models:**
++
++#### A. `AgentPrompt` (MongoDB: `prompts` collection)
++**Fields:**
++- `id`: Optional[str] (MongoDB _id, alias for "_id")
++- `agent_name`: str (unique identifier: "L1_RECEPTIONIST", "L2_SALES", "L2_BILLING")
++- `system_prompt`: str (full system instruction text)
++- `persona_description`: str (agent personality/behavior description)
++- `created_at`: datetime (timezone-aware, default: datetime.now(datetime.now(datetime.UTC)))
++- `updated_at`: datetime (timezone-aware, default: datetime.now(datetime.now(datetime.UTC)))
++
++**Model Configuration:**
++- Allow population by field name and alias
++- JSON schema extra properties allowed
++- Validate on assignment
++
++#### B. `Client` (MongoDB: `clients` collection)
++**Fields:**
++- `id`: Optional[str] (MongoDB _id, alias for "_id")
++- `client_id`: str (business identifier, indexed)
++- `name`: str (client company/person name)
++- `email`: str (validated email format)
++- `account_status`: str (enum: "ACTIVE", "SUSPENDED", "CLOSED")
++- `account_history`: str (JSON string containing historical data)
++- `created_at`: datetime (timezone-aware)
++- `updated_at`: datetime (timezone-aware)
++
++**Validators:**
++- Email format validation
++- Account status enum validation
++
++#### C. `Vendor` (MongoDB: `vendors` collection)
++**Fields:**
++- `id`: Optional[str] (MongoDB _id, alias for "_id")
++- `vendor_id`: str (business identifier, indexed)
++- `name`: str (vendor company name)
++- `service_type`: str (e.g., "SALES", "BILLING", "SUPPORT")
++- `contact_email`: str (validated email)
++- `created_at`: datetime (timezone-aware)
++- `updated_at`: datetime (timezone-aware)
++
++#### D. `ConversationState` (In-memory, not persisted)
++**Fields:**
++- `client_id`: str (extracted from JWT)
++- `current_agent`: str (current active agent name)
++- `conversation_history`: List[Dict[str, str]] (list of {role, content} messages)
++- `internal_route_flag`: bool (indicates internal L2→L1 transfer)
++- `confidence_score`: float (last calculated confidence, 0.0-1.0)
++- `primary_intent`: str (SALES, BILLING, CLARIFY, UNKNOWN)
++- `session_id`: str (unique session identifier)
++- `metadata`: Dict[str, Any] (additional context)
++
++**Methods:**
++- `add_message()`: Append message to history
++- `get_last_message()`: Retrieve most recent message
++- `clear_history()`: Reset conversation history
++- `set_agent()`: Update current active agent
++
++#### E. `StructuredLLMOutput` (LLM Response Schema)
++**Fields:**
++- `response_text`: str (message to display to client)
++- `confidence_score`: float (0.0 to 1.0, validates range)
++- `primary_intent`: str (enum: SALES, BILLING, CLARIFY, UNKNOWN)
++- `next_action`: str (enum: ROUTE_SALES, ROUTE_BILLING, INTERNAL_L1_TRANSFER, RESPOND_TO_CLIENT, CLARIFY_REQUEST, FINISH)
++
++**Validators:**
++- Confidence score must be between 0.0 and 1.0
++- Intent must be valid enum value
++- Action must be valid enum value
++
++**Technical Requirements for All Models:**
++- Use Pydantic V2 syntax exclusively
++- All datetime fields must use timezone-aware objects
++- Implement `model_validate()` for validation
++- Use `Field()` for field metadata and constraints
++- Implement `model_dump()` for serialization
++- Use `@field_validator` for custom validation
++- Implement `ConfigDict` for model configuration
++
++---
++
++### 4. `src/agents/__init__.py`
++**Purpose:** Agent package initialization  
++**Required Content:**
++- Import all agent classes
++- Define `__all__` list for public exports
++- Package docstring explaining agent hierarchy
++
++---
++
++### 5. `src/agents/base_agent.py`
++**Purpose:** Abstract base class for all agents  
++**Required Class:** `BaseAgent` (ABC)
++
++**Abstract Properties:**
++- `agent_name`: str (agent identifier)
++- `agent_type`: str (agent classification)
++
++**Constructor Parameters:**
++- `name`: str (agent instance name)
++- `prompt_data`: AgentPrompt (system prompt and persona)
++- `coordinator`: Optional (reference to WorkerCoordinatorAgent, None in Phase 1)
++
++**Abstract Methods:**
++- `process_request(state: ConversationState) -> StructuredLLMOutput`: Main execution method (must override)
++- `calculate_confidence(llm_output: str) -> float`: Parse LLM output for confidence (must override)
++
++**Concrete Methods:**
++- `_generate_llm_response(conversation_history: List[Dict], system_instruction: str) -> Dict`: Delegates to coordinator (stub for Phase 1)
++- `_format_conversation_history(state: ConversationState) -> List[Dict]`: Convert state to LLM-compatible format
++- `_validate_output(output: Dict) -> StructuredLLMOutput`: Validate LLM response using Pydantic
++- `get_system_prompt() -> str`: Return agent's system prompt
++- `get_persona() -> str`: Return agent's persona description
++
++**Technical Requirements:**
++- Use `abc.ABC` and `@abstractmethod` decorators
++- Raise `NotImplementedError` in abstract methods
++- Include comprehensive docstrings
++- Implement defensive programming with type hints
++- Use private methods (prefix `_`) for internal helpers
++
++---
++
++### 6. `src/agents/l1_receptionist.py`
++**Purpose:** L1 Receptionist agent (stub implementation)  
++**Required Class:** `L1ReceptionistAgent` (inherits BaseAgent)
++
++**Class Attributes:**
++- `agent_name`: "L1_RECEPTIONIST"
++- `agent_type`: "CLASSIFIER"
++
++**Method Stubs:**
++- `process_request(state: ConversationState) -> StructuredLLMOutput`: Return placeholder response
++- `calculate_confidence(llm_output: str) -> float`: Return 1.0 (placeholder)
++
++**Stub Behavior:**
++- Return fixed StructuredLLMOutput with:
++  - `response_text`: "L1 Receptionist stub - awaiting Phase 2 implementation"
++  - `confidence_score`: 1.0
++  - `primary_intent`: "CLARIFY"
++  - `next_action`: "CLARIFY_REQUEST"
++
++---
++
++### 7. `src/agents/l2_sales_agent.py`
++**Purpose:** L2 Sales agent (stub implementation)  
++**Required Class:** `L2SalesAgent` (inherits BaseAgent)
++
++**Class Attributes:**
++- `agent_name`: "L2_SALES"
++- `agent_type`: "EXECUTOR"
++
++**Method Stubs:**
++- `process_request(state: ConversationState) -> StructuredLLMOutput`: Return placeholder response
++- `calculate_confidence(llm_output: str) -> float`: Return 1.0 (placeholder)
++
++**Stub Behavior:**
++- Return fixed StructuredLLMOutput with:
++  - `response_text`: "L2 Sales Agent stub - awaiting Phase 2 implementation"
++  - `confidence_score`: 1.0
++  - `primary_intent`: "SALES"
++  - `next_action`: "RESPOND_TO_CLIENT"
++
++---
++
++### 8. `src/agents/l2_billing_agent.py`
++**Purpose:** L2 Billing agent (stub implementation)  
++**Required Class:** `L2BillingAgent` (inherits BaseAgent)
++
++**Class Attributes:**
++- `agent_name`: "L2_BILLING"
++- `agent_type`: "EXECUTOR"
++
++**Method Stubs:**
++- `process_request(state: ConversationState) -> StructuredLLMOutput`: Return placeholder response
++- `calculate_confidence(llm_output: str) -> float`: Return 1.0 (placeholder)
++- `_should_route_to_l1(state: ConversationState) -> bool`: Determine if internal transfer needed (placeholder)
++
++**Stub Behavior:**
++- Return fixed StructuredLLMOutput with:
++  - `response_text`: "L2 Billing Agent stub - awaiting Phase 2 implementation"
++  - `confidence_score`: 1.0
++  - `primary_intent`: "BILLING"
++  - `next_action`: "RESPOND_TO_CLIENT"
++
++---
++
++### 9. `scripts/__init__.py`
++**Purpose:** Scripts package initialization  
++**Required Content:**
++- Package docstring
++- Import seed_db functions
++
++---
++
++### 10. `scripts/seed_db.py`
++**Purpose:** Database initialization and seeding utility  
++**Required Class:** `DatabaseSeeder`
++
++**Class Methods:**
++- `__init__(config: ConfigurationManager)`: Initialize with config
++- `connect_to_mongodb() -> MongoClient`: Establish database connection
++- `seed_prompts() -> bool`: Insert AgentPrompt records
++- `seed_test_clients() -> bool`: Insert sample Client records (optional)
++- `seed_test_vendors() -> bool`: Insert sample Vendor records (optional)
++- `verify_seed() -> bool`: Verify all records exist
++- `clear_collections() -> bool`: Remove all documents (for reset)
++- `_create_indexes() -> bool`: Create required database indexes
++
++**Seeding Requirements:**
++
++**A. Agent Prompts (3 required records)**
++
++1. **L1 Receptionist Prompt**
++   - `agent_name`: "L1_RECEPTIONIST"
++   - `system_prompt`: Comprehensive instruction for intent classification
++   - `persona_description`: "Professional, courteous, efficient classifier"
++
++2. **L2 Sales Agent Prompt**
++   - `agent_name`: "L2_SALES"
++   - `system_prompt`: Instruction for handling sales inquiries
++   - `persona_description`: "Knowledgeable, persuasive, customer-focused sales expert"
++
++3. **L2 Billing Agent Prompt**
++   - `agent_name`: "L2_BILLING"
++   - `system_prompt`: Instruction for handling billing/invoice inquiries
++   - `persona_description`: "Precise, detail-oriented, helpful billing specialist"
++
++**B. Test Data (Optional but Recommended)**
++- 2-3 sample Client records with different account statuses
++- 1-2 sample Vendor records
++
++**Database Indexes:**
++- `clients` collection: Index on `client_id` (unique)
++- `vendors` collection: Index on `vendor_id` (unique)
++- `prompts` collection: Index on `agent_name` (unique)
++
++**Technical Requirements:**
++- Use `pymongo` for database operations
++- Implement proper error handling and logging
++- Use transactions where appropriate
++- Ensure idempotent seeding (can run multiple times safely)
++- All timestamps must use `datetime.now(datetime.now(datetime.UTC))`
++- Log each seeding operation with result
++- Provide CLI interface for running seed script
++
++**Script Execution:**
++```python
++if __name__ == '__main__':
++    # Load configuration
++    # Initialize seeder
++    # Execute seeding operations
++    # Report results
++```
++
++---
++
++## ✅ Phase 1 Completion Criteria
++
++### Configuration & Utilities
++- [ ] `config.yaml` loads successfully
++- [ ] Environment variables override YAML settings
++- [ ] Configuration validates required keys
++- [ ] Logging system initializes without errors
++- [ ] Logs directory created automatically
++- [ ] Log rotation configured properly
++
++### Data Models
++- [ ] All 5 Pydantic models defined with V2 syntax
++- [ ] AgentPrompt model validates correctly
++- [ ] Client model validates email format
++- [ ] ConversationState methods work correctly
++- [ ] StructuredLLMOutput validates confidence range
++- [ ] All datetime fields use timezone-aware objects
++- [ ] Models serialize/deserialize properly
++
++### Agent Architecture
++- [ ] BaseAgent is abstract and non-instantiable
++- [ ] L1ReceptionistAgent inherits correctly
++- [ ] L2SalesAgent inherits correctly
++- [ ] L2BillingAgent inherits correctly
++- [ ] All agents return StructuredLLMOutput
++- [ ] Stub implementations return valid responses
++
++### Database Seeding
++- [ ] MongoDB connection successful
++- [ ] 3 AgentPrompt records inserted
++- [ ] Database indexes created
++- [ ] Seed script is idempotent
++- [ ] Verification function confirms seeding
++- [ ] Clear function removes test data
++- [ ] All operations logged properly
++
++### Integration Testing
++- [ ] Configuration loads from both YAML and .env
++- [ ] Logger writes to file and console
++- [ ] Models validate sample data successfully
++- [ ] Agent stubs instantiate without errors
++- [ ] Database seeding completes successfully
++- [ ] No deprecated datetime methods used
++- [ ] All type hints are accurate
++
++---
++
++## 🔧 Technical Standards Compliance
++
++### Mandatory Requirements
++- ✅ Use `datetime.now(datetime.now(datetime.UTC))` exclusively (NOT `utcnow()`)
++- ✅ All data models use Pydantic V2 syntax
++- ✅ Each class in its own dedicated file
++- ✅ Abstract base class is non-instantiable
++- ✅ Single responsibility per class/method
++- ✅ Private helper methods prefixed with `_`
++- ✅ Comprehensive docstrings for all classes/methods
++- ✅ Type hints on all function signatures
++
++### Code Quality Standards
++- Methods should be simple and focused (max 20 lines)
++- Complex logic broken into private helper methods
++- Defensive programming with validation
++- Proper error handling with specific exceptions
++- Meaningful variable and method names
++- No magic numbers or hard-coded values
++
++---
++
++## 🧪 Testing Checklist
++
++### Unit Tests (to be created in Phase 1)
++- [ ] Test configuration loading (valid/invalid YAML)
++- [ ] Test environment variable override
++- [ ] Test logger initialization
++- [ ] Test each Pydantic model validation
++- [ ] Test model serialization/deserialization
++- [ ] Test ConversationState message operations
++- [ ] Test BaseAgent abstract enforcement
++- [ ] Test agent stub responses
++- [ ] Test database connection
++- [ ] Test prompt seeding
++- [ ] Test index creation
++
++---
++
++## 📝 Agent System Prompt Guidelines
++
++When creating system prompts in `seed_db.py`, ensure they:
++
++### L1 Receptionist Prompt Should:
++- Instruct to classify user intent (SALES, BILLING, CLARIFY)
++- Emphasize confidence calculation methodology
++- Specify output must be structured JSON
++- Include examples of each intent category
++- Clarify when to request clarification (confidence < 0.85)
++- Define routing rules clearly
++
++### L2 Sales Agent Prompt Should:
++- Focus on sales, discounts, new purchases
++- Emphasize product knowledge and persuasion
++- Specify cannot route to other agents
++- Include handling objections and upselling
++- Define when to finish conversation
++
++### L2 Billing Agent Prompt Should:
++- Focus on invoices, payments, account status
++- Emphasize accuracy and detail orientation
++- Specify can initiate INTERNAL_L1_TRANSFER
++- Define conditions for transferring to L1
++- Include examples of mixed Sales/Billing requests
++
++---
++
++## 🔄 Integration Points for Future Phases
++
++### Phase 2 Dependencies
++- Agent stubs will be replaced with full LLM integration
++- `coordinator` parameter will be utilized
++- `_generate_llm_response()` will become functional
++
++### Phase 3 Dependencies
++- ConversationState will be managed by Orchestrator
++- WorkerCoordinatorAgent will be injected into agents
++- Database operations will go through coordinator
++
++### Phase 4 Dependencies
++- Configuration will include JWT settings
++- Logging will track API requests
++- Models will validate incoming requests
++
++---
++
++## ⚠️ Critical Reminders
++
++- **NEVER** use deprecated `datetime.now(datetime.UTC)now()`
++- **ALWAYS** use Pydantic V2 syntax (not V1)
++- **ALWAYS** use timezone-aware datetime objects
++- **ALWAYS** validate data with Pydantic models
++- **ALWAYS** implement abstract methods in subclasses
++- **ALWAYS** use private methods for internal logic
++- **ALWAYS** include comprehensive error handling
++- **ALWAYS** log significant operations
++- **ALWAYS** ensure seeding is idempotent
++- **ALWAYS** create indexes for frequently queried fields
++
++---
++
++*This documentation serves as the complete specification for Phase 1 implementation. All code generation must strictly adhere to these requirements.*
+\ No newline at end of file
+diff --git a/docs/phase3.md b/docs/phase3.md
+new file mode 100644
+index 0000000..3acd1bf
+--- /dev/null
++++ b/docs/phase3.md
+@@ -0,0 +1,889 @@
++# Phase 2 & 3: Core Engine and I/O Logic - Implementation Documentation
++
++## Overview
++Phase 2 and 3 are combined to implement the core business logic, external I/O coordination, and orchestration layer. This phase builds upon Phase 1's data models and base agent structure to create a fully functional agent system with LLM integration, database operations, and state management.
++
++---
++
++## 🎯 Phase 2 & 3 Objectives
++
++### Phase 2: Agent Business Logic
++1. Implement complete agent-specific logic (L1, L2 Sales, L2 Billing)
++2. Design and implement LLM prompt engineering for each agent
++3. Implement confidence calculation algorithms
++4. Define agent-specific routing decision logic
++5. Implement intent determination strategies
++
++### Phase 3: I/O Coordination and Orchestration
++1. Create WorkerCoordinatorAgent for external I/O operations
++2. Implement database CRUD operations with client_id segregation
++3. Integrate Gemini SDK for LLM interactions
++4. Build central Orchestrator with state machine logic
++5. Implement JWT authentication and validation
++6. Create routing rules engine
++
++---
++
++## 📁 Required File Structure
++
++```
++ReceptiFlow-AI/
++├── src/
++│   ├── coordinator.py           # WorkerCoordinatorAgent (NEW)
++│   ├── orchestrator.py          # Orchestrator state machine (NEW)
++│   └── agents/
++│       ├── base_agent.py        # Update with coordinator integration
++│       ├── l1_receptionist.py   # Full implementation (UPDATE)
++│       ├── l2_sales_agent.py    # Full implementation (UPDATE)
++│       └── l2_billing_agent.py  # Full implementation (UPDATE)
++└── tests/
++    ├── test_coordinator.py      # Unit tests for coordinator (NEW)
++    ├── test_orchestrator.py     # Unit tests for orchestrator (NEW)
++    └── test_agents.py           # Unit tests for agents (UPDATE)
++```
++
++---
++
++## 📋 File Specifications
++
++### 1. `src/coordinator.py`
++**Purpose:** Central I/O coordinator for database operations and LLM interactions  
++**Required Class:** `WorkerCoordinatorAgent`
++
++**Responsibilities:**
++- Database CRUD operations with mandatory client_id segregation
++- LLM API interaction via Gemini SDK
++- Pydantic validation of LLM outputs
++- Error handling and logging for all external operations
++- Security enforcement (data partitioning)
++
++---
++
++#### A. Constructor
++**Parameters:**
++- `config`: ConfigurationManager instance
++- `logger`: Logger instance
++
++**Initialization:**
++- Establish MongoDB connection
++- Initialize Gemini client with API key
++- Load configuration settings
++- Set up error handlers
++
++---
++
++#### B. Database Handler Methods
++
++**Method:** `create_record(client_id: str, collection: str, data: Dict[str, Any]) -> str`
++**Purpose:** Insert new document into MongoDB collection
++
++**Requirements:**
++- MUST inject `client_id` into document
++- MUST generate unique `_id` if not provided
++- MUST set `created_at` to `datetime.now(datetime.now(datetime.UTC))`
++- MUST set `updated_at` to `datetime.now(datetime.now(datetime.UTC))`
++- Return inserted document's `_id`
++- Log operation with client_id and collection
++- Handle duplicate key errors gracefully
++
++**Security:**
++- Validate client_id is not empty/None
++- Ensure client_id is added to document before insertion
++
++---
++
++**Method:** `read_record(client_id: str, collection: str, query: Dict[str, Any]) -> List[Dict[str, Any]]`
++**Purpose:** Retrieve documents from MongoDB collection
++
++**Requirements:**
++- MUST inject `{"client_id": client_id}` into query filter
++- Return list of matching documents
++- Return empty list if no matches
++- Log query operation
++- Handle connection errors
++
++**Security:**
++- Automatically add client_id filter to prevent cross-client data access
++- Never return documents from other clients
++
++---
++
++**Method:** `update_record(client_id: str, collection: str, query: Dict[str, Any], updates: Dict[str, Any]) -> int`
++**Purpose:** Update existing documents in MongoDB collection
++
++**Requirements:**
++- MUST inject `{"client_id": client_id}` into query filter
++- MUST update `updated_at` to `datetime.now(datetime.now(datetime.UTC))` in updates
++- Return count of modified documents
++- Log update operation with affected count
++- Use `$set` operator for updates
++
++**Security:**
++- Prevent updating documents from other clients
++- Never allow client_id to be modified in updates
++
++---
++
++**Method:** `delete_record(client_id: str, collection: str, query: Dict[str, Any]) -> int`
++**Purpose:** Delete documents from MongoDB collection
++
++**Requirements:**
++- MUST inject `{"client_id": client_id}` into query filter
++- Return count of deleted documents
++- Log deletion operation
++- Implement soft delete option (set `deleted_at` instead of removing)
++
++**Security:**
++- Only delete documents belonging to specified client_id
++
++---
++
++**Method:** `_ensure_client_id_in_query(client_id: str, query: Dict[str, Any]) -> Dict[str, Any]`
++**Purpose:** Private helper to inject client_id into query filters
++
++**Requirements:**
++- Add client_id to query without modifying original dict
++- Handle edge cases (query is None, empty, etc.)
++- Return new dict with client_id filter added
++
++---
++
++#### C. LLM Handler Methods
++
++**Method:** `call_llm(conversation_history: List[Dict[str, str]], system_prompt: str) -> StructuredLLMOutput`
++**Purpose:** Execute LLM API call and return validated structured output
++
++**Requirements:**
++- Format conversation history for Gemini API
++- Include system_prompt in API call
++- Configure model settings (temperature, max_tokens)
++- Parse JSON response from LLM
++- Validate response using StructuredLLMOutput Pydantic model
++- Handle API errors (rate limits, timeouts, invalid responses)
++- Implement retry logic (max 3 attempts)
++- Log all LLM interactions
++
++**Error Handling:**
++- If LLM returns malformed JSON: Return fallback StructuredLLMOutput with:
++  - `response_text`: "I'm having trouble processing your request. Could you please rephrase?"
++  - `confidence_score`: 0.0
++  - `primary_intent`: "UNKNOWN"
++  - `next_action`: "CLARIFY_REQUEST"
++- Log parsing errors with full context
++
++**Technical Requirements:**
++- Use `google.generativeai` SDK
++- Model: `gemini-pro` (or configured model)
++- Temperature: 0.7 (configurable)
++- Max tokens: 1024 (configurable)
++- Response format: JSON mode enabled
++
++---
++
++**Method:** `_parse_llm_response(raw_response: str) -> Dict[str, Any]`
++**Purpose:** Extract JSON from LLM response
++
++**Requirements:**
++- Handle markdown code blocks (```json ... ```)
++- Strip whitespace and newlines
++- Parse JSON string to dict
++- Raise exception if invalid JSON
++- Log parsing attempts
++
++---
++
++**Method:** `_validate_llm_output(output_dict: Dict[str, Any]) -> StructuredLLMOutput`
++**Purpose:** Validate LLM output using Pydantic model
++
++**Requirements:**
++- Use StructuredLLMOutput.model_validate()
++- Catch ValidationError and log details
++- Return fallback output on validation failure
++- Ensure confidence_score is in valid range (0.0-1.0)
++
++---
++
++**Method:** `_create_fallback_output(error_message: str) -> StructuredLLMOutput`
++**Purpose:** Generate safe fallback output on LLM errors
++
++**Requirements:**
++- Return valid StructuredLLMOutput instance
++- Set confidence to 0.0
++- Set next_action to CLARIFY_REQUEST
++- Include helpful error message in response_text
++
++---
++
++#### D. Additional Helper Methods
++
++**Method:** `get_agent_prompt(agent_name: str) -> AgentPrompt`
++**Purpose:** Retrieve agent's system prompt from database
++
++**Requirements:**
++- Query `prompts` collection by agent_name
++- Return AgentPrompt Pydantic model
++- Cache prompts in memory for performance
++- Raise exception if prompt not found
++
++---
++
++**Method:** `validate_jwt(token: str) -> Dict[str, Any]`
++**Purpose:** Decode and validate JWT token
++
++**Requirements:**
++- Use PyJWT library
++- Verify signature with secret key
++- Check expiration time
++- Extract claims (client_id, exp, iat)
++- Return decoded payload
++- Raise exception for invalid tokens
++- Log validation failures
++
++---
++
++**Method:** `health_check() -> Dict[str, str]`
++**Purpose:** Check connectivity to external services
++
++**Requirements:**
++- Test MongoDB connection
++- Test Gemini API availability
++- Return status dict with service states
++- Include response times
++
++---
++
++### 2. `src/orchestrator.py`
++**Purpose:** Central state machine and conversation flow controller  
++**Required Class:** `Orchestrator`
++
++**Responsibilities:**
++- Manage conversation state transitions
++- Implement routing rules based on agent outputs
++- Handle confidence threshold logic
++- Coordinate agent switches
++- Manage conversation history
++- Enforce security (JWT validation)
++
++---
++
++#### A. Constructor
++
++**Parameters:**
++- `config`: ConfigurationManager instance
++- `logger`: Logger instance
++
++**Initialization:**
++- Instantiate WorkerCoordinatorAgent
++- Load all agent prompts from database via coordinator
++- Instantiate all agent classes (L1, L2 Sales, L2 Billing)
++- Initialize agent registry (dict mapping agent names to instances)
++- Set default active agent (L1_RECEPTIONIST)
++- Initialize confidence threshold (0.85)
++
++---
++
++#### B. Core Orchestration Methods
++
++**Method:** `process_message(client_id: str, user_message: str, session_id: str) -> Dict[str, Any]`
++**Purpose:** Main entry point for processing user messages
++
++**Requirements:**
++- Retrieve or create ConversationState for session
++- Add user message to conversation history
++- Get current active agent from state
++- Call agent's process_request() method
++- Apply routing rules based on agent output
++- Update conversation state
++- Return response dict with all relevant data
++- Log all state transitions
++
++**Returns:**
++```python
++{
++    "response_text": str,
++    "agent_name": str,
++    "confidence_score": float,
++    "next_action": str,
++    "primary_intent": str,
++    "system_alert": Optional[str],  # For rerouting notifications
++    "session_id": str
++}
++```
++
++---
++
++**Method:** `apply_routing_rules(state: ConversationState, agent_output: StructuredLLMOutput) -> ConversationState`
++**Purpose:** Implement routing decision logic
++
++**Routing Rules (Priority Order):**
++
++1. **Confidence Override (Universal)**
++   - IF `agent_output.confidence_score < 0.85`:
++     - Set `state.current_agent` = keep current agent
++     - Add clarification message to history
++     - Set system alert: "⚠️ ATTENTION: Agent confidence is low (XX%). Please provide more detail."
++     - Return modified state
++
++2. **External Transfer (L1 Output)**
++   - IF `agent_output.next_action == "ROUTE_SALES"`:
++     - Set `state.current_agent = "L2_SALES"`
++     - Set system alert: "→ System Handover: L1 identified 'Sales' intent. Rerouting to L2 Sales Agent."
++   - IF `agent_output.next_action == "ROUTE_BILLING"`:
++     - Set `state.current_agent = "L2_BILLING"`
++     - Set system alert: "→ System Handover: L1 identified 'Billing' intent. Rerouting to L2 Billing Agent."
++
++3. **Internal Transfer (L2 Billing Output)**
++   - IF `agent_output.next_action == "INTERNAL_L1_TRANSFER"`:
++     - Set `state.current_agent = "L1_RECEPTIONIST"`
++     - Set `state.internal_route_flag = True`
++     - Set system alert: "← Internal Handover: L2 Billing requires Sales input. Sending back to L1 for classification."
++
++4. **Client Response (All Agents)**
++   - IF `agent_output.next_action == "RESPOND_TO_CLIENT"` OR `"FINISH"`:
++     - Keep `state.current_agent` unchanged
++     - Add agent response to history
++     - No system alert
++
++**Requirements:**
++- Log each routing decision with reasoning
++- Update ConversationState fields appropriately
++- Ensure state consistency
++- Handle edge cases (unknown actions)
++
++---
++
++**Method:** `_get_agent_by_name(agent_name: str) -> BaseAgent`
++**Purpose:** Retrieve agent instance from registry
++
++**Requirements:**
++- Return agent instance for given name
++- Raise exception if agent not found
++- Support case-insensitive lookup
++
++---
++
++**Method:** `_initialize_agents() -> Dict[str, BaseAgent]`
++**Purpose:** Load prompts and instantiate all agent classes
++
++**Requirements:**
++- Query coordinator for all AgentPrompt records
++- Create L1ReceptionistAgent instance
++- Create L2SalesAgent instance
++- Create L2BillingAgent instance
++- Pass coordinator reference to each agent
++- Return dict mapping agent names to instances
++
++---
++
++**Method:** `_create_conversation_state(client_id: str, session_id: str) -> ConversationState`
++**Purpose:** Initialize new conversation state
++
++**Requirements:**
++- Set client_id from JWT
++- Set session_id (UUID or provided)
++- Set current_agent to "L1_RECEPTIONIST"
++- Initialize empty conversation_history
++- Set internal_route_flag to False
++- Return ConversationState instance
++
++---
++
++**Method:** `_get_or_create_state(client_id: str, session_id: str) -> ConversationState`
++**Purpose:** Retrieve existing state or create new one
++
++**Requirements:**
++- Check in-memory state cache (dict by session_id)
++- If not found, create new state
++- Implement state TTL/cleanup for old sessions
++- Return ConversationState instance
++
++---
++
++**Method:** `authenticate_request(token: str) -> str`
++**Purpose:** Validate JWT and extract client_id
++
++**Requirements:**
++- Call coordinator.validate_jwt(token)
++- Extract client_id from decoded payload
++- Raise 401 exception if invalid
++- Log authentication attempts
++- Return client_id string
++
++---
++
++#### C. State Management Methods
++
++**Method:** `save_state(session_id: str, state: ConversationState) -> None`
++**Purpose:** Persist conversation state
++
++**Requirements:**
++- Store state in in-memory cache (dict)
++- Optionally persist to database for durability
++- Set expiration timestamp
++
++---
++
++**Method:** `load_state(session_id: str) -> Optional[ConversationState]`
++**Purpose:** Retrieve conversation state
++
++**Requirements:**
++- Retrieve from in-memory cache
++- Return None if not found or expired
++- Clean up expired states
++
++---
++
++**Method:** `clear_state(session_id: str) -> None`
++**Purpose:** Remove conversation state
++
++**Requirements:**
++- Remove from cache
++- Log state clearing
++- Optional database cleanup
++
++---
++
++### 3. `src/agents/base_agent.py` (UPDATE)
++**Purpose:** Update base agent to integrate with coordinator
++
++**Changes Required:**
++- Update `_generate_llm_response()` to actually call coordinator
++- Implement concrete helper methods
++- Add error handling
++
++**Updated Method:** `_generate_llm_response(conversation_history: List[Dict], system_instruction: str) -> StructuredLLMOutput`
++
++**Requirements:**
++- Call `self.coordinator.call_llm(conversation_history, system_instruction)`
++- Return validated StructuredLLMOutput
++- Handle exceptions from coordinator
++- Log LLM interactions
++
++---
++
++### 4. `src/agents/l1_receptionist.py` (UPDATE)
++**Purpose:** Full implementation of L1 Receptionist logic  
++**Required Class:** `L1ReceptionistAgent` (inherits BaseAgent)
++
++---
++
++#### A. System Prompt Engineering
++
++**Prompt Requirements:**
++The system prompt must instruct the LLM to:
++
++1. **Analyze User Intent:**
++   - Identify if request is related to SALES (discounts, new purchases, product info)
++   - Identify if request is related to BILLING (invoices, payments, account status)
++   - Identify if request is UNCLEAR or requires clarification
++
++2. **Calculate Confidence:**
++   - Assign 0.9-1.0 for crystal clear intent
++   - Assign 0.85-0.89 for clear intent with minor ambiguity
++   - Assign 0.75-0.84 for moderate ambiguity
++   - Assign 0.0-0.74 for high ambiguity or multiple intents
++
++3. **Determine Next Action:**
++   - `ROUTE_SALES`: If intent is clearly sales-related and confidence ≥ 0.85
++   - `ROUTE_BILLING`: If intent is clearly billing-related and confidence ≥ 0.85
++   - `CLARIFY_REQUEST`: If confidence < 0.85 or intent is unclear
++
++4. **Generate Response:**
++   - For ROUTE actions: Brief acknowledgment (e.g., "I'll connect you with our sales team.")
++   - For CLARIFY: Specific question to resolve ambiguity
++
++5. **Output Format:**
++   - MUST return valid JSON matching StructuredLLMOutput schema
++   - No additional text outside JSON
++
++**Example Prompt Structure:**
++```
++You are L1 Receptionist, the first point of contact for customer inquiries.
++
++YOUR ROLE:
++- Classify customer intent as SALES, BILLING, or UNCLEAR
++- Assign confidence score (0.0-1.0) based on clarity
++- Route to appropriate specialist or request clarification
++
++CLASSIFICATION GUIDELINES:
++- SALES: Product questions, discounts, new purchases, pricing
++- BILLING: Invoices, payments, account balance, billing disputes
++- UNCLEAR: Multiple intents, vague requests, insufficient context
++
++CONFIDENCE SCORING:
++- 0.9-1.0: Crystal clear single intent
++- 0.85-0.89: Clear intent with minor ambiguity
++- 0.75-0.84: Moderate ambiguity
++- 0.0-0.74: High ambiguity or mixed intents
++
++ROUTING RULES:
++- Confidence ≥ 0.85 + SALES intent → ROUTE_SALES
++- Confidence ≥ 0.85 + BILLING intent → ROUTE_BILLING
++- Confidence < 0.85 OR unclear → CLARIFY_REQUEST
++
++OUTPUT FORMAT (MUST BE VALID JSON):
++{
++  "response_text": "Your message to the customer",
++  "confidence_score": 0.0-1.0,
++  "primary_intent": "SALES|BILLING|CLARIFY|UNKNOWN",
++  "next_action": "ROUTE_SALES|ROUTE_BILLING|CLARIFY_REQUEST"
++}
++
++Examples provided in training...
++```
++
++---
++
++#### B. Implementation Methods
++
++**Method:** `process_request(state: ConversationState) -> StructuredLLMOutput`
++
++**Requirements:**
++- Format conversation history from state
++- Get system prompt via `self.get_system_prompt()`
++- Call `self._generate_llm_response(history, system_prompt)`
++- Validate output has correct fields
++- Apply business logic validation
++- Return StructuredLLMOutput
++
++**Business Logic:**
++- If internal_route_flag is True, include context in history
++- Ensure next_action is valid for L1 (only ROUTE_SALES, ROUTE_BILLING, CLARIFY_REQUEST)
++
++---
++
++**Method:** `calculate_confidence(llm_output: str) -> float`
++
++**Requirements:**
++- Parse JSON from llm_output string
++- Extract confidence_score field
++- Validate range (0.0-1.0)
++- Return float value
++- Handle parsing errors (return 0.0)
++
++---
++
++**Method:** `_should_clarify(confidence: float, intent: str) -> bool`
++**Purpose:** Determine if clarification is needed
++
++**Requirements:**
++- Return True if confidence < 0.85
++- Return True if intent is "UNKNOWN" or "CLARIFY"
++- Return False otherwise
++
++---
++
++### 5. `src/agents/l2_sales_agent.py` (UPDATE)
++**Purpose:** Full implementation of L2 Sales Agent logic  
++**Required Class:** `L2SalesAgent` (inherits BaseAgent)
++
++---
++
++#### A. System Prompt Engineering
++
++**Prompt Requirements:**
++The system prompt must instruct the LLM to:
++
++1. **Handle Sales Inquiries:**
++   - Answer product questions with enthusiasm
++   - Provide discount information
++   - Guide purchase decisions
++   - Handle pricing inquiries
++   - Upsell when appropriate
++
++2. **Calculate Confidence:**
++   - High confidence for straightforward sales questions
++   - Lower confidence if request seems mixed with billing issues
++
++3. **Determine Next Action:**
++   - `RESPOND_TO_CLIENT`: Answer the sales question
++   - `FINISH`: Complete the sales interaction
++   - `CLARIFY_REQUEST`: Need more information
++
++4. **Restrictions:**
++   - CANNOT use ROUTE_SALES or ROUTE_BILLING
++   - CANNOT use INTERNAL_L1_TRANSFER
++   - Must handle sales issues directly
++
++**Example Prompt Structure:**
++```
++You are L2 Sales Agent, a knowledgeable and enthusiastic sales specialist.
++
++YOUR ROLE:
++- Answer product questions and provide recommendations
++- Explain pricing and discount structures
++- Guide customers through purchase decisions
++- Close sales and upsell when appropriate
++
++ALLOWED ACTIONS:
++- RESPOND_TO_CLIENT: Provide sales information
++- FINISH: Complete the sales conversation
++- CLARIFY_REQUEST: Request more details
++
++PROHIBITED ACTIONS:
++- You CANNOT transfer to other agents
++- You CANNOT handle billing issues (but can acknowledge them)
++
++OUTPUT FORMAT (MUST BE VALID JSON):
++{
++  "response_text": "Your sales message",
++  "confidence_score": 0.0-1.0,
++  "primary_intent": "SALES",
++  "next_action": "RESPOND_TO_CLIENT|FINISH|CLARIFY_REQUEST"
++}
++```
++
++---
++
++#### B. Implementation Methods
++
++**Method:** `process_request(state: ConversationState) -> StructuredLLMOutput`
++
++**Requirements:**
++- Similar to L1 implementation
++- Ensure next_action is valid for L2 Sales
++- Override invalid actions with RESPOND_TO_CLIENT
++
++---
++
++**Method:** `calculate_confidence(llm_output: str) -> float`
++
++**Requirements:**
++- Same as L1 implementation
++
++---
++
++### 6. `src/agents/l2_billing_agent.py` (UPDATE)
++**Purpose:** Full implementation of L2 Billing Agent logic  
++**Required Class:** `L2BillingAgent` (inherits BaseAgent)
++
++---
++
++#### A. System Prompt Engineering
++
++**Prompt Requirements:**
++The system prompt must instruct the LLM to:
++
++1. **Handle Billing Inquiries:**
++   - Answer invoice questions
++   - Explain payment status
++   - Provide account balance information
++   - Handle billing disputes
++
++2. **Detect Sales Issues:**
++   - Recognize when customer mentions discounts or sales
++   - Identify mixed billing/sales requests
++
++3. **Determine Next Action:**
++   - `RESPOND_TO_CLIENT`: Answer billing question
++   - `FINISH`: Complete billing interaction
++   - `INTERNAL_L1_TRANSFER`: Detected sales issue, send back to L1
++   - `CLARIFY_REQUEST`: Need more information
++
++4. **Internal Transfer Logic:**
++   - Use INTERNAL_L1_TRANSFER when customer asks about sales/discounts
++   - Explain the transfer to customer
++
++**Example Prompt Structure:**
++```
++You are L2 Billing Agent, a detail-oriented billing specialist.
++
++YOUR ROLE:
++- Handle invoice inquiries and payment questions
++- Provide account status information
++- Resolve billing disputes
++- Detect when sales issues arise
++
++SPECIAL CAPABILITY:
++- You can transfer back to L1 Receptionist if customer raises SALES issues
++- Use INTERNAL_L1_TRANSFER when you detect sales-related requests
++
++ALLOWED ACTIONS:
++- RESPOND_TO_CLIENT: Provide billing information
++- FINISH: Complete billing conversation
++- INTERNAL_L1_TRANSFER: Send back to L1 for sales routing
++- CLARIFY_REQUEST: Request more details
++
++OUTPUT FORMAT (MUST BE VALID JSON):
++{
++  "response_text": "Your billing message",
++  "confidence_score": 0.0-1.0,
++  "primary_intent": "BILLING",
++  "next_action": "RESPOND_TO_CLIENT|FINISH|INTERNAL_L1_TRANSFER|CLARIFY_REQUEST"
++}
++```
++
++---
++
++#### B. Implementation Methods
++
++**Method:** `process_request(state: ConversationState) -> StructuredLLMOutput`
++
++**Requirements:**
++- Similar to other agents
++- Ensure next_action includes INTERNAL_L1_TRANSFER option
++- Validate transfer logic
++
++---
++
++**Method:** `_should_route_to_l1(state: ConversationState) -> bool`
++**Purpose:** Determine if internal transfer is needed
++
++**Requirements:**
++- Analyze conversation history for sales keywords
++- Check if customer mentioned discounts, purchases, products
++- Return True if sales context detected
++- Return False otherwise
++
++---
++
++**Method:** `calculate_confidence(llm_output: str) -> float`
++
++**Requirements:**
++- Same as other agents
++
++---
++
++## ✅ Phase 2 & 3 Completion Criteria
++
++### WorkerCoordinatorAgent
++- [ ] MongoDB connection successful
++- [ ] All CRUD methods enforce client_id segregation
++- [ ] create_record() injects timestamps and client_id
++- [ ] read_record() filters by client_id automatically
++- [ ] update_record() refreshes updated_at timestamp
++- [ ] delete_record() respects client_id boundary
++- [ ] Gemini SDK initialized correctly
++- [ ] call_llm() returns validated StructuredLLMOutput
++- [ ] Malformed JSON handled gracefully with fallback
++- [ ] Retry logic works for API failures
++- [ ] JWT validation works correctly
++- [ ] get_agent_prompt() retrieves prompts from DB
++- [ ] All operations logged appropriately
++
++### Orchestrator
++- [ ] All agents instantiated with coordinator
++- [ ] process_message() handles user input correctly
++- [ ] Routing rules applied in priority order
++- [ ] Confidence threshold enforced (0.85)
++- [ ] L1 → L2 Sales routing works
++- [ ] L1 → L2 Billing routing works
++- [ ] L2 Billing → L1 internal transfer works
++- [ ] Low confidence triggers clarification
++- [ ] ConversationState updated correctly
++- [ ] System alerts generated for rerouting
++- [ ] JWT authentication enforced
++- [ ] State management (save/load/clear) works
++- [ ] Multiple concurrent sessions supported
++
++### L1 Receptionist Agent
++- [ ] System prompt instructs proper classification
++- [ ] process_request() returns valid StructuredLLMOutput
++- [ ] Confidence calculation implemented
++- [ ] ROUTE_SALES action for sales intents
++- [ ] ROUTE_BILLING action for billing intents
++- [ ] CLARIFY_REQUEST for low confidence
++- [ ] Cannot use prohibited actions
++- [ ] Handles internal reroutes from L2 Billing
++
++### L2 Sales Agent
++- [ ] System prompt focuses on sales handling
++- [ ] process_request() returns valid StructuredLLMOutput
++- [ ] RESPOND_TO_CLIENT for answering questions
++- [ ] FINISH for completing conversations
++- [ ] Cannot transfer to other agents
++- [ ] Confidence scoring works
++
++### L2 Billing Agent
++- [ ] System prompt handles billing inquiries
++- [ ] process_request() returns valid StructuredLLMOutput
++- [ ] INTERNAL_L1_TRANSFER works for sales issues
++- [ ] RESPOND_TO_CLIENT for billing answers
++- [ ] _should_route_to_l1() detects sales context
++- [ ] Transfer logic explained to customer
++
++### Integration Testing
++- [ ] End-to-end flow: User → L1 → L2 Sales
++- [ ] End-to-end flow: User → L1 → L2 Billing
++- [ ] End-to-end flow: User → L1 → L2 Billing → L1 → L2 Sales
++- [ ] Low confidence triggers clarification at any agent
++- [ ] Multiple messages in same session maintain state
++- [ ] Client_id segregation prevents cross-client access
++- [ ] JWT validation blocks unauthorized requests
++- [ ] LLM errors don't crash system
++- [ ] Database errors handled gracefully
++
++---
++
++## 🔧 Technical Standards Compliance
++
++### Mandatory Requirements
++- ✅ All database operations include client_id filter
++- ✅ All timestamps use `datetime.now(datetime.now(datetime.UTC))`
++- ✅ All LLM outputs validated with Pydantic V2
++- ✅ Confidence threshold set to 0.85
++- ✅ JWT validation on all requests
++- ✅ Error handling for all external I/O
++- ✅ Comprehensive logging throughout
++- ✅ Private helper methods for complex logic
++
++### Code Quality
++- Methods under 30 lines
++- Single responsibility per method
++- Descriptive variable names
++- Type hints on all signatures
++- Docstrings for all public methods
++- Unit tests for all components
++
++---
++
++## 🧪 Testing Strategy
++
++### Unit Tests Required
++
++**test_coordinator.py:**
++- Test each CRUD method with valid client_id
++- Test client_id injection in queries
++- Test LLM call with mock responses
++- Test JWT validation
++- Test error handling
++- Test fallback output generation
++
++**test_orchestrator.py:**
++- Test routing rules independently
++- Test confidence threshold enforcement
++- Test agent switching
++- Test state management
++- Test JWT authentication
++- Test concurrent sessions
++
++**test_agents.py:**
++- Test each agent's process_request()
++- Test confidence calculation
++- Test LLM response parsing
++- Test invalid action handling
++- Test agent-specific business logic
++
++### Integration Tests
++- Multi-turn conversations
++- Complex routing scenarios
++- Error recovery flows
++- Security boundary tests
++
++---
++
++## ⚠️ Critical Reminders
++
++- **NEVER** query database without client_id filter
++- **ALWAYS** validate LLM output with Pydantic
++- **ALWAYS** use `datetime.now(datetime.now(datetime.UTC))` for timestamps
++- **ALWAYS** handle LLM API errors gracefully
++- **ALWAYS** log state transitions
++- **ALWAYS** enforce confidence threshold (0.85)
++- **ALWAYS** validate JWT before processing requests
++- **ALWAYS** include error context in logs
++- **ALWAYS** test with multiple client_ids to verify segregation
++
++---
++
++*This documentation serves as the complete specification for Phase 2 & 3 implementation. All code generation must strictly adhere to these requirements.*
+\ No newline at end of file
+diff --git a/docs/phase4.md b/docs/phase4.md
+new file mode 100644
+index 0000000..23c6f29
+--- /dev/null
++++ b/docs/phase4.md
+@@ -0,0 +1,1111 @@
++# Phase 4: Web Application and Security - Implementation Documentation
++
++## Overview
++Phase 4 integrates the complete agent system (Phases 1-3) into a production-ready web application with comprehensive security, authentication, and a transparent chat interface that visualizes the agent flow in real-time.
++
++---
++
++## 🎯 Phase 4 Objectives
++
++1. Integrate Orchestrator with Flask web server
++2. Implement JWT authentication middleware
++3. Create secure /chat endpoint with token validation
++4. Build transparent frontend chat interface
++5. Implement real-time status panel showing agent states
++6. Add visual confidence meter with color coding
++7. Create system alert notifications for routing events
++8. Implement session management
++9. Add error handling and user feedback
++10. Ensure responsive design for mobile/desktop
++
++---
++
++## 📁 Required File Structure
++
++```
++ReceptiFlow-AI/
++├── src/
++│   └── server.py                # Complete Flask application (UPDATE)
++├── frontend/
++│   ├── index.html              # Enhanced chat interface (UPDATE)
++│   ├── styles.css              # Complete UI styling (UPDATE)
++│   └── app.js                  # Full frontend logic (UPDATE)
++└── tests/
++    └── test_server.py          # API endpoint tests (NEW)
++```
++
++---
++
++## 📋 File Specifications
++
++### 1. `src/server.py` (COMPLETE UPDATE)
++**Purpose:** Production-ready Flask application with full orchestration integration
++
++---
++
++#### A. Required Class: `ReceptiFlowServer`
++
++**Imports Required:**
++```python
++from flask import Flask, render_template, request, jsonify
++from flask_cors import CORS
++from functools import wraps
++import os
++from datetime import datetime
++from typing import Dict, Any
++
++from src.utils import ConfigurationManager, LoggingManager
++from src.agents.orchestrator import Orchestrator
++```
++
++---
++
++#### B. Constructor
++
++**Parameters:**
++- `config_path`: str (path to config.yaml, optional)
++
++**Initialization:**
++- Load configuration using ConfigurationManager
++- Initialize logging using LoggingManager
++- Create Orchestrator instance
++- Initialize Flask app with template/static folders
++- Enable CORS with appropriate settings
++- Register all routes
++- Set up error handlers
++- Initialize session storage (in-memory dict or Redis)
++
++**Session Storage:**
++- Use dict mapping session_id to session data
++- Include JWT token, client_id, created_at, last_activity
++- Implement session cleanup for expired sessions
++
++---
++
++#### C. Authentication Middleware
++
++**Method:** `require_jwt(f)`
++**Purpose:** Decorator for JWT authentication
++
++**Requirements:**
++- Extract token from Authorization header (Bearer format)
++- Validate token is present
++- Call orchestrator.authenticate_request(token)
++- Extract client_id from decoded token
++- Attach client_id to Flask's g object for route access
++- Return 401 response if authentication fails
++- Log authentication attempts (success/failure)
++
++**Error Responses:**
++- 401: Missing token
++- 401: Invalid token
++- 401: Expired token
++- 403: Malformed Authorization header
++
++**Implementation Pattern:**
++```python
++def require_jwt(f):
++    @wraps(f)
++    def decorated_function(*args, **kwargs):
++        # Extract token from header
++        # Validate token
++        # Attach client_id to g
++        # Call wrapped function or return 401
++    return decorated_function
++```
++
++---
++
++#### D. Route Handlers
++
++**Route:** `GET /`
++**Handler:** `index()`
++
++**Requirements:**
++- Serve frontend/index.html
++- No authentication required (login page)
++- Return rendered template
++
++---
++
++**Route:** `POST /auth/login`
++**Handler:** `login()`
++
++**Requirements:**
++- Accept JSON: `{"username": str, "password": str}`
++- Validate credentials (placeholder or integrate auth system)
++- Generate JWT token with client_id claim
++- Set expiration (from config)
++- Return JSON response with token and expiration
++
++**Response Format:**
++```json
++{
++    "success": true,
++    "token": "eyJ...",
++    "expires_in": 86400,
++    "client_id": "client_123"
++}
++```
++
++**Error Responses:**
++- 400: Missing credentials
++- 401: Invalid credentials
++- 500: Token generation failed
++
++---
++
++**Route:** `POST /chat`
++**Handler:** `chat()`
++**Authentication:** `@require_jwt`
++
++**Requirements:**
++- Extract client_id from g object (set by middleware)
++- Parse JSON body: `{"message": str, "session_id": str (optional)}`
++- Generate session_id if not provided (UUID)
++- Call orchestrator.process_message(client_id, message, session_id)
++- Format response for frontend
++- Handle orchestrator exceptions
++- Log all chat interactions
++- Return JSON response
++
++**Request Schema:**
++```json
++{
++    "message": "User's message text",
++    "session_id": "optional-session-id"
++}
++```
++
++**Response Schema:**
++```json
++{
++    "success": true,
++    "response_text": "Agent's response",
++    "agent_name": "L1_RECEPTIONIST",
++    "confidence_score": 0.92,
++    "next_action": "ROUTE_SALES",
++    "primary_intent": "SALES",
++    "system_alert": "→ System Handover: L1 identified 'Sales' intent...",
++    "session_id": "uuid-session-id",
++    "timestamp": "2025-10-04T12:00:00Z"
++}
++```
++
++**Error Responses:**
++- 400: Missing message
++- 401: Unauthorized (from middleware)
++- 500: Processing error
++
++---
++
++**Route:** `POST /auth/refresh`
++**Handler:** `refresh_token()`
++**Authentication:** `@require_jwt`
++
++**Requirements:**
++- Extract current token from header
++- Validate token
++- Generate new token with extended expiration
++- Return new token
++
++**Response:**
++```json
++{
++    "success": true,
++    "token": "new-jwt-token",
++    "expires_in": 86400
++}
++```
++
++---
++
++**Route:** `GET /health`
++**Handler:** `health()`
++
++**Requirements:**
++- Call orchestrator.coordinator.health_check()
++- Return service status
++- Include MongoDB connection status
++- Include Gemini API status
++- Return phase information
++- No authentication required
++
++**Response:**
++```json
++{
++    "status": "healthy",
++    "phase": "Phase 4 - Production",
++    "services": {
++        "mongodb": "connected",
++        "gemini_api": "available"
++    },
++    "timestamp": "2025-10-04T12:00:00Z"
++}
++```
++
++---
++
++**Route:** `DELETE /session/<session_id>`
++**Handler:** `clear_session(session_id)`
++**Authentication:** `@require_jwt`
++
++**Requirements:**
++- Validate client_id owns session
++- Call orchestrator.clear_state(session_id)
++- Return success confirmation
++
++---
++
++#### E. Error Handlers
++
++**Handler:** `@app.errorhandler(400)`
++**Purpose:** Bad request errors
++
++**Requirements:**
++- Return JSON error response
++- Include error message
++- Log error details
++
++---
++
++**Handler:** `@app.errorhandler(401)`
++**Purpose:** Unauthorized errors
++
++**Requirements:**
++- Return JSON with authentication error
++- Include WWW-Authenticate header
++- Log unauthorized attempts
++
++---
++
++**Handler:** `@app.errorhandler(403)`
++**Purpose:** Forbidden errors
++
++**Requirements:**
++- Return JSON error response
++- Log access violations
++
++---
++
++**Handler:** `@app.errorhandler(500)`
++**Purpose:** Internal server errors
++
++**Requirements:**
++- Return generic error message (don't expose internals)
++- Log full stack trace
++- Include request ID for tracking
++
++---
++
++#### F. Helper Methods
++
++**Method:** `_generate_session_id() -> str`
++**Purpose:** Create unique session identifier
++
++**Requirements:**
++- Use UUID4 for uniqueness
++- Return string format
++- Log session creation
++
++---
++
++**Method:** `_generate_jwt_token(client_id: str) -> str`
++**Purpose:** Create JWT token for authenticated user
++
++**Requirements:**
++- Include claims: client_id, exp, iat
++- Use secret from config
++- Set expiration from config
++- Use HS256 algorithm
++- Return encoded token string
++
++---
++
++**Method:** `_cleanup_expired_sessions() -> None`
++**Purpose:** Remove old session data
++
++**Requirements:**
++- Run periodically (background thread)
++- Remove sessions older than TTL
++- Log cleanup operations
++
++---
++
++**Method:** `run(host: str, port: int, debug: bool) -> None`
++**Purpose:** Start Flask server
++
++**Requirements:**
++- Print startup information
++- Display access URL
++- Show phase information
++- Run Flask app with specified parameters
++
++---
++
++### 2. `frontend/index.html` (COMPLETE UPDATE)
++**Purpose:** Full-featured chat interface with transparent agent visualization
++
++---
++
++#### A. Document Structure
++
++**Required Sections:**
++1. Login modal/form (if not authenticated)
++2. Status panel (persistent)
++3. Chat container with header
++4. Message area (scrollable)
++5. Input area with send button
++6. System notification area
++
++---
++
++#### B. HTML Elements Required
++
++**Login Form (Hidden after auth):**
++```html
++<div id="login-container">
++    <input type="text" id="username" placeholder="Username">
++    <input type="password" id="password" placeholder="Password">
++    <button id="login-button">Login</button>
++    <div id="login-error"></div>
++</div>
++```
++
++**Status Panel:**
++```html
++<div class="status-panel">
++    <div class="status-item">
++        <span class="status-label">Active Agent:</span>
++        <span class="status-value" id="active-agent">Not Connected</span>
++    </div>
++    <div class="status-item">
++        <span class="status-label">Confidence:</span>
++        <div class="confidence-meter">
++            <div class="confidence-bar-container">
++                <div class="confidence-bar" id="confidence-bar"></div>
++            </div>
++            <span class="confidence-value" id="confidence-value">--</span>
++        </div>
++    </div>
++    <div class="status-item">
++        <span class="status-label">Status:</span>
++        <span class="status-badge" id="status-badge">Disconnected</span>
++    </div>
++    <div class="status-item">
++        <span class="status-label">Session:</span>
++        <span class="session-id" id="session-id">--</span>
++    </div>
++</div>
++```
++
++**Chat Container:**
++```html
++<div class="chat-container">
++    <div class="chat-header">
++        <h1>ReceptiFlow AI</h1>
++        <p>Intelligent Customer Support Assistant</p>
++        <button id="logout-button">Logout</button>
++    </div>
++    
++    <div class="chat-messages" id="chat-messages">
++        <!-- Messages will be dynamically added here -->
++    </div>
++    
++    <div class="chat-input-container">
++        <input 
++            type="text" 
++            id="user-input" 
++            placeholder="Type your message..." 
++            autocomplete="off"
++            disabled
++        >
++        <button id="send-button" disabled>Send</button>
++    </div>
++</div>
++```
++
++---
++
++#### C. Message Templates (JavaScript will use these)
++
++**User Message:**
++```html
++<div class="message user-message">
++    <div class="message-content">{message_text}</div>
++    <div class="message-timestamp">{timestamp}</div>
++</div>
++```
++
++**Agent Message:**
++```html
++<div class="message agent-message">
++    <div class="message-header">{agent_name}</div>
++    <div class="message-content">{message_text}</div>
++    <div class="message-timestamp">{timestamp}</div>
++</div>
++```
++
++**Low Confidence Message:**
++```html
++<div class="message agent-message low-confidence">
++    <div class="message-header">{agent_name} ⚠️</div>
++    <div class="message-content">{message_text}</div>
++    <div class="confidence-warning">Confidence: {score}%</div>
++    <div class="message-timestamp">{timestamp}</div>
++</div>
++```
++
++**System Alert:**
++```html
++<div class="system-alert {alert-type}">
++    <div class="alert-icon">{icon}</div>
++    <div class="alert-message">{alert_text}</div>
++</div>
++```
++
++**Alert Types:**
++- `alert-route-sales`: Green background, → icon
++- `alert-route-billing`: Green background, → icon
++- `alert-internal-transfer`: Blue background, ← icon
++- `alert-clarify`: Yellow background, ⚠️ icon
++
++---
++
++### 3. `frontend/styles.css` (COMPLETE UPDATE)
++**Purpose:** Professional, accessible UI styling
++
++---
++
++#### A. Layout Structure
++
++**Overall Layout:**
++- Full viewport height
++- Two-column layout (status panel 25% + chat 75%)
++- Responsive breakpoint at 768px (stack vertically on mobile)
++- Flexbox for layout control
++
++**Color Scheme:**
++- Primary: #2563eb (blue)
++- Success: #10b981 (green)
++- Warning: #f59e0b (yellow)
++- Error: #ef4444 (red)
++- Background: #f9fafb (light gray)
++- Text: #111827 (dark gray)
++- Border: #e5e7eb (light gray)
++
++---
++
++#### B. Status Panel Styling
++
++**Requirements:**
++- Fixed or sticky positioning
++- Clean visual hierarchy
++- Clear labels and values
++- Animated confidence meter
++- Color-coded status badges
++
++**Confidence Meter:**
++- Container with border and background
++- Animated bar with transition (0.3s ease)
++- Color coding:
++  - Green (≥85%): #10b981
++  - Yellow (75-84%): #f59e0b
++  - Red (<75%): #ef4444
++- Percentage text overlay
++
++**Status Badge:**
++- Pill-shaped with padding
++- Color-coded by state:
++  - Connected: green
++  - Processing: blue
++  - Error: red
++  - Disconnected: gray
++
++---
++
++#### C. Chat Messages Styling
++
++**User Messages:**
++- Right-aligned (margin-left: auto)
++- Blue background (#2563eb)
++- White text
++- Max-width: 70%
++- Border-radius: 12px
++- Padding: 12px 16px
++- Box shadow for depth
++
++**Agent Messages:**
++- Left-aligned (margin-right: auto)
++- Light gray background (#f3f4f6)
++- Dark text (#111827)
++- Max-width: 70%
++- Border-radius: 12px
++- Padding: 12px 16px
++- Agent name header (bold, smaller font)
++
++**Low Confidence Messages:**
++- Yellow/red border (3px solid)
++- Warning badge visible
++- Distinct visual treatment
++
++**System Alerts:**
++- Centered (margin: 0 auto)
++- Max-width: 80%
++- Padding: 12px 20px
++- Border-radius: 8px
++- Flexbox for icon + text
++- Distinct background colors by type
++- Bold text
++- Icon with margin-right
++
++---
++
++#### D. Input Area Styling
++
++**Requirements:**
++- Fixed to bottom of chat container
++- Flexbox layout (input + button)
++- Input field:
++  - Flex-grow: 1
++  - Padding: 12px 16px
++  - Border: 1px solid #e5e7eb
++  - Border-radius: 8px
++  - Focus state with blue outline
++- Send button:
++  - Blue background (#2563eb)
++  - White text
++  - Padding: 12px 24px
++  - Border-radius: 8px
++  - Hover effect (darker blue)
++  - Disabled state (gray, cursor not-allowed)
++
++---
++
++#### E. Responsive Design
++
++**Mobile (<768px):**
++- Stack status panel above chat
++- Full-width messages (max-width: 90%)
++- Reduced padding
++- Larger touch targets (min 44px height)
++- Adjusted font sizes
++
++**Tablet (768-1024px):**
++- Status panel 30% width
++- Slightly reduced padding
++
++**Desktop (>1024px):**
++- Full layout as specified
++- Hover effects on interactive elements
++
++---
++
++#### F. Animations and Transitions
++
++**Required Animations:**
++- Confidence bar: width transition (0.3s ease)
++- Message appearance: fade-in (0.2s)
++- Scroll behavior: smooth
++- Button hover: background-color transition (0.2s)
++- Status badge: color transition (0.3s)
++
++---
++
++### 4. `frontend/app.js` (COMPLETE UPDATE)
++**Purpose:** Complete frontend logic with API integration
++
++---
++
++#### A. Application State
++
++**Global Variables:**
++```javascript
++let authToken = null;
++let sessionId = null;
++let clientId = null;
++let isProcessing = false;
++```
++
++---
++
++#### B. Initialization Function
++
++**Function:** `initializeApp()`
++
++**Requirements:**
++- Check for stored JWT token (localStorage)
++- If token exists, validate and show chat
++- If no token, show login form
++- Add all event listeners
++- Set up error handlers
++- Initialize UI state
++
++---
++
++#### C. Authentication Functions
++
++**Function:** `login(username, password)`
++
++**Requirements:**
++- Disable login button during request
++- Send POST to /auth/login
++- Handle response:
++  - Success: Store token, client_id, show chat interface
++  - Failure: Display error message
++- Enable login button after response
++- Clear password field
++
++**API Call:**
++```javascript
++fetch('/auth/login', {
++    method: 'POST',
++    headers: {'Content-Type': 'application/json'},
++    body: JSON.stringify({username, password})
++})
++```
++
++---
++
++**Function:** `logout()`
++
++**Requirements:**
++- Clear stored token from localStorage
++- Clear session data
++- Reset UI to login state
++- Clear chat messages
++- Show login form
++
++---
++
++**Function:** `refreshToken()`
++
++**Requirements:**
++- Call /auth/refresh endpoint
++- Update stored token
++- Handle refresh failures (force re-login)
++- Schedule next refresh before expiration
++
++---
++
++#### D. Chat Functions
++
++**Function:** `sendMessage(message)`
++
++**Requirements:**
++- Validate message is not empty
++- Disable input during processing
++- Set isProcessing = true
++- Update status badge to "Processing"
++- Append user message to chat immediately
++- Call /chat endpoint with JWT header
++- Handle response and update UI
++- Enable input after processing
++- Scroll to bottom
++- Clear input field
++
++**API Call:**
++```javascript
++fetch('/chat', {
++    method: 'POST',
++    headers: {
++        'Content-Type': 'application/json',
++        'Authorization': `Bearer ${authToken}`
++    },
++    body: JSON.stringify({
++        message: message,
++        session_id: sessionId
++    })
++})
++```
++
++---
++
++**Function:** `handleChatResponse(response)`
++
++**Requirements:**
++- Update sessionId if new session
++- Append agent message to chat
++- Update status panel (agent, confidence, status)
++- Show system alert if rerouting occurred
++- Update confidence meter with animation
++- Scroll to bottom
++- Handle errors in response
++
++---
++
++#### E. UI Update Functions
++
++**Function:** `updateStatusPanel(data)`
++
++**Requirements:**
++- Update active agent display
++- Update confidence meter:
++  - Set bar width
++  - Set percentage text
++  - Apply color coding based on score
++- Update status badge
++- Animate transitions
++
++**Color Logic:**
++```javascript
++if (confidence >= 0.85) {
++    color = '#10b981'; // green
++    status = 'PROCEED';
++} else if (confidence >= 0.75) {
++    color = '#f59e0b'; // yellow
++    status = 'CLARIFY';
++} else {
++    color = '#ef4444'; // red
++    status = 'CLARIFY';
++}
++```
++
++---
++
++**Function:** `appendMessage(type, content, metadata)`
++
++**Parameters:**
++- `type`: 'user' | 'agent' | 'system'
++- `content`: message text
++- `metadata`: {agent_name, confidence, timestamp, etc.}
++
++**Requirements:**
++- Create message element with proper class
++- Apply correct styling based on type
++- Add agent name for agent messages
++- Add confidence warning if low
++- Add timestamp
++- Append to chat-messages container
++- Trigger scroll
++
++---
++
++**Function:** `appendSystemAlert(alertType, message)`
++
++**Requirements:**
++- Create system-alert div
++- Apply class based on alertType
++- Add icon based on type
++- Add message text
++- Insert before last user message or at end
++- Auto-scroll
++
++**Alert Type Mapping:**
++```javascript
++const alertIcons = {
++    'ROUTE_SALES': '→',
++    'ROUTE_BILLING': '→',
++    'INTERNAL_L1_TRANSFER': '←',
++    'CLARIFY': '⚠️'
++};
++
++const alertClasses = {
++    'ROUTE_SALES': 'alert-route-sales',
++    'ROUTE_BILLING': 'alert-route-billing',
++    'INTERNAL_L1_TRANSFER': 'alert-internal-transfer',
++    'CLARIFY': 'alert-clarify'
++};
++```
++
++---
++
++**Function:** `scrollToBottom()`
++
++**Requirements:**
++- Scroll chat-messages to bottom
++- Use smooth scrolling
++- Handle edge cases (empty chat)
++
++---
++
++**Function:** `clearChat()`
++
++**Requirements:**
++- Remove all messages from DOM
++- Reset status panel to defaults
++- Keep session active (don't clear session_id)
++
++---
++
++#### F. Event Listeners
++
++**Required Listeners:**
++- Login button click → call login()
++- Logout button click → call logout()
++- Send button click → call sendMessage()
++- Enter key in input → call sendMessage()
++- Input focus → clear any error states
++- Window beforeunload → save state if needed
++
++---
++
++#### G. Error Handling
++
++**Function:** `handleError(error, context)`
++
++**Requirements:**
++- Log error to console
++- Display user-friendly error message
++- Update status badge to "Error"
++- Don't expose technical details to user
++- Provide retry option where appropriate
++
++**Error Messages:**
++- Network errors: "Connection lost. Please check your internet."
++- 401 errors: "Session expired. Please login again."
++- 500 errors: "Something went wrong. Please try again."
++- Timeout errors: "Request timed out. Please try again."
++
++---
++
++#### H. Utility Functions
++
++**Function:** `formatTimestamp(isoString)`
++
++**Requirements:**
++- Parse ISO timestamp
++- Return formatted string (e.g., "2:30 PM")
++- Handle timezone conversion
++
++---
++
++**Function:** `generateUUID()`
++
++**Requirements:**
++- Generate RFC4122 compliant UUID
++- Return string format
++
++---
++
++**Function:** `validateInput(message)`
++
++**Requirements:**
++- Check message is not empty/whitespace
++- Check message length (max 5000 chars)
++- Return boolean
++
++---
++
++### 5. `tests/test_server.py` (NEW)
++**Purpose:** API endpoint testing
++
++---
++
++#### A. Test Setup
++
++**Requirements:**
++- Create Flask test client
++- Mock Orchestrator for isolated testing
++- Create test JWT tokens
++- Set up test database or mocks
++
++---
++
++#### B. Test Cases Required
++
++**Authentication Tests:**
++- [ ] Test POST /auth/login with valid credentials
++- [ ] Test POST /auth/login with invalid credentials
++- [ ] Test POST /auth/login with missing fields
++- [ ] Test POST /auth/refresh with valid token
++- [ ] Test POST /auth/refresh with expired token
++
++**Chat Endpoint Tests:**
++- [ ] Test POST /chat without JWT (expect 401)
++- [ ] Test POST /chat with valid JWT and message
++- [ ] Test POST /chat with invalid JWT
++- [ ] Test POST /chat with missing message
++- [ ] Test POST /chat with new session_id
++- [ ] Test POST /chat with existing session_id
++
++**Health Check Tests:**
++- [ ] Test GET /health returns correct status
++- [ ] Test GET /health includes service statuses
++
++**Session Management Tests:**
++- [ ] Test DELETE /session/<id> with valid token
++- [ ] Test DELETE /session/<id> for other client (expect 403)
++
++**Error Handling Tests:**
++- [ ] Test 400 error handler
++- [ ] Test 401 error handler
++- [ ] Test 500 error handler
++
++---
++
++## ✅ Phase 4 Completion Criteria
++
++### Backend Integration
++- [ ] Flask server integrates with Orchestrator
++- [ ] JWT middleware validates all /chat requests
++- [ ] JWT tokens generated correctly with claims
++- [ ] Session management works (create/retrieve/clear)
++- [ ] All routes handle errors gracefully
++- [ ] Health endpoint reports service status
++- [ ] Login endpoint authenticates users
++- [ ] Logout clears session properly
++- [ ] Token refresh extends session
++
++### Frontend Chat Interface
++- [ ] Login form authenticates successfully
++- [ ] Chat interface shows after authentication
++- [ ] User messages display right-aligned
++- [ ] Agent messages display left-aligned
++- [ ] System alerts appear for rerouting
++- [ ] Input field enables/disables correctly
++- [ ] Send button works via click and Enter key
++- [ ] Logout button clears session
++
++### Status Panel
++- [ ] Active agent updates on each response
++- [ ] Confidence meter animates smoothly
++- [ ] Confidence colors match thresholds (green/yellow/red)
++- [ ] Percentage displays accurately
++- [ ] Status badge reflects current state
++- [ ] Session ID displays correctly
++
++### Visual Design
++- [ ] Responsive layout works on mobile
++- [ ] Responsive layout works on tablet
++- [ ] Responsive layout works on desktop
++- [ ] Colors match specification
++- [ ] Animations are smooth
++- [ ] Hover effects work on interactive elements
++- [ ] Focus states are clearly visible
++- [ ] Accessibility standards met (WCAG AA)
++
++### System Alerts
++- [ ] L1 → Sales routing shows green alert
++- [ ] L1 → Billing routing shows green alert
++- [ ] L2 Billing → L1 shows blue alert
++- [ ] Low confidence shows yellow alert
++- [ ] Alerts display correct icons
++- [ ] Alerts are centered and styled distinctly
++
++### End-to-End Flows
++- [ ] User can login and start conversation
++- [ ] Multi-turn conversations maintain state
++- [ ] Agent switches display correctly
++- [ ] Low confidence triggers clarification UI
++- [ ] Internal transfers show proper alerts
++- [ ] Session persists across page refresh (if token stored)
++- [ ] Logout clears all data
++- [ ] Multiple concurrent sessions supported
++
++### Security
++- [ ] All /chat requests require valid JWT
++- [ ] Expired tokens are rejected
++- [ ] Invalid tokens return 401
++- [ ] Client_id segregation enforced
++- [ ] CORS configured properly
++- [ ] No sensitive data exposed in errors
++- [ ] XSS protection in place (sanitize inputs)
++
++### Error Handling
++- [ ] Network errors display user-friendly message
++- [ ] API errors don't crash frontend
++- [ ] Invalid responses handled gracefully
++- [ ] User can retry after errors
++- [ ] Errors logged for debugging
++
++---
++
++## 🔧 Technical Standards Compliance
++
++### Mandatory Requirements
++- ✅ JWT authentication on all protected routes
++- ✅ Client_id extracted from JWT for all operations
++- ✅ CORS enabled for local development
++- ✅ Error handlers return JSON responses
++- ✅ All timestamps in ISO format
++- ✅ Responsive design for mobile/tablet/desktop
++- ✅ Accessibility compliance (keyboard navigation, ARIA labels)
++- ✅ Input validation on client and server
++- ✅ Secure token storage (httpOnly cookies or localStorage with XSS protection)
++
++### Code Quality
++- Clean separation of concerns (auth/chat/UI)
++- Reusable functions for common operations
++- Comprehensive error handling
++- Clear variable and function names
++- Comments for complex logic
++- DRY principle (no code duplication)
++
++---
++
++## 🧪 Testing Strategy
++
++### Manual Testing
++- Test complete user journey (login → chat → logout)
++- Test all routing scenarios
++- Test confidence threshold behavior
++- Test responsive design on multiple devices
++- Test accessibility with screen reader
++- Test error recovery flows
++
++### Automated Testing
++- Unit tests for all route handlers
++- Integration tests for auth flow
++- End-to-end tests with Selenium/Playwright
++- Performance testing (load time, response time)
++- Security testing (JWT validation, XSS, CSRF)
++
++---
++
++## 📱 Responsive Design Requirements
++
++### Mobile (<768px)
++- Single column layout
++- Stack status panel above chat
++- Full-width messages (90% max)
++- Larger touch targets (min 44px)
++- Simplified status panel
++- Collapsible agent details
++
++### Tablet (768-1024px)
++- Two-column layout maintained
++- Status panel 30% width
++- Adjusted padding and spacing
++- Medium-sized touch targets
++
++### Desktop (>1024px)
++- Full feature set
++- Status panel 25% width
++- Hover effects enabled
++- Keyboard shortcuts supported
++
++---
++
++## ⚠️ Critical Reminders
++
++- **ALWAYS** validate JWT before processing /chat requests
++- **ALWAYS** extract client_id from JWT (never trust client-provided)
++- **ALWAYS** sanitize user input to prevent XSS
++- **ALWAYS** return JSON error responses
++- **ALWAYS** log authentication failures
++- **ALWAYS** use HTTPS in production
++- **ALWAYS** implement rate limiting for auth endpoints
++- **ALWAYS** set secure token expiration
++- **ALWAYS** handle errors gracefully with user-friendly messages
++- **ALWAYS** test with multiple browsers
++
++---
++
++## 🚀 Deployment Considerations
++
++### Production Checklist
++- [ ] Set FLASK_ENV=production
++- [ ] Disable Flask debug mode
++- [ ] Use HTTPS only
++- [ ] Set secure JWT secret (long random string)
++- [ ] Configure CORS for production domain only
++- [ ] Implement rate limiting (Flask-Limiter)
++- [ ] Set up monitoring and logging
++- [ ] Configure session timeout
++- [ ] Implement CSRF protection
++- [ ] Set security headers (CSP, X-Frame-Options, etc.)
++
++---
++
++*This documentation serves as the complete specification for Phase 4 implementation. All code generation must strictly adhere to these requirements.*
+\ No newline at end of file
+diff --git a/docs/phase5.md b/docs/phase5.md
+new file mode 100644
+index 0000000..888b455
+--- /dev/null
++++ b/docs/phase5.md
+@@ -0,0 +1,885 @@
++# Phase 5: Verification and Testing - Implementation Documentation
++
++## Overview
++Phase 5 is the final validation phase that ensures the complete ReceptiFlow AI system meets all functional and non-functional requirements through comprehensive testing, verification scripts, and end-to-end scenario simulations.
++
++---
++
++## 🎯 Phase 5 Objectives
++
++1. Create comprehensive verification script for conversation flows
++2. Implement security and data segregation testing
++3. Verify confidence threshold enforcement
++4. Test all routing scenarios (L1→L2, L2→L1, clarifications)
++5. Validate database audit fields (timestamps, client_id)
++6. Verify LLM integration and error handling
++7. Test concurrent session management
++8. Validate JWT authentication across all endpoints
++9. Perform load and performance testing
++10. Create test data and scenarios library
++
++---
++
++## 📁 Required File Structure
++
++```
++ReceptiFlow-AI/
++├── scripts/
++│   └── test_script.py          # Main verification script (NEW)
++├── tests/
++│   ├── test_integration.py     # Integration tests (NEW)
++│   ├── test_models.py          # Model validation tests (UPDATE)
++│   ├── test_agents.py          # Agent logic tests (UPDATE)
++│   ├── test_coordinator.py     # Coordinator tests (UPDATE)
++│   ├── test_orchestrator.py    # Orchestrator tests (UPDATE)
++│   ├── test_server.py          # Server API tests (UPDATE)
++│   ├── fixtures/
++│   │   ├── test_data.json      # Test conversation data (NEW)
++│   │   └── mock_responses.json # Mock LLM responses (NEW)
++│   └── conftest.py             # Pytest configuration (NEW)
++└── docs/
++    ├── test_scenarios.md       # Test scenario documentation (NEW)
++    └── verification_report.md  # Test results template (NEW)
++```
++
++---
++
++## 📋 File Specifications
++
++### 1. `scripts/test_script.py` (NEW)
++**Purpose:** Comprehensive verification script for end-to-end testing
++
++---
++
++#### A. Required Class: `ReceptiFlowVerifier`
++
++**Imports Required:**
++```python
++import sys
++import json
++from typing import Dict, List, Tuple
++from datetime import datetime
++
++from src.utils import ConfigurationManager, LoggingManager
++from src.agents.orchestrator import Orchestrator
++from src.agents.coordinator import WorkerCoordinatorAgent
++from src.models import ConversationState, StructuredLLMOutput
++```
++
++---
++
++#### B. Constructor
++
++**Parameters:**
++- `config_path`: str (path to config.yaml)
++- `verbose`: bool (detailed output flag)
++
++**Initialization:**
++- Load configuration
++- Initialize logging
++- Create orchestrator instance
++- Set up test client_ids
++- Initialize results tracking
++- Create test scenarios registry
++
++---
++
++#### C. Test Scenario Methods
++
++**Method:** `run_all_tests() -> Dict[str, bool]`
++**Purpose:** Execute all test scenarios
++
++**Requirements:**
++- Run each test scenario in sequence
++- Track pass/fail for each test
++- Generate summary report
++- Log all test executions
++- Return dict of test results
++
++**Test Execution Order:**
++1. Database connectivity tests
++2. Model validation tests
++3. Direct sales intent test
++4. Low confidence clarification test
++5. Complex internal reroute test
++6. Security segregation test
++7. Concurrent session test
++8. Error handling tests
++9. Performance tests
++
++---
++
++#### D. Scenario 1: Direct Sales Intent
++
++**Method:** `test_direct_sales_intent() -> Tuple[bool, str]`
++**Purpose:** Verify L1 → L2 Sales routing with high confidence
++
++**Test Flow:**
++1. Create test client_id and session_id
++2. Send clear sales query: "I want to buy your premium package with a discount"
++3. Verify L1 processes request
++4. Verify confidence ≥ 0.85
++5. Verify next_action = "ROUTE_SALES"
++6. Verify active_agent switches to L2_SALES
++7. Send follow-up: "What discounts are available?"
++8. Verify L2 Sales responds
++9. Verify next_action = "RESPOND_TO_CLIENT" or "FINISH"
++
++**Success Criteria:**
++- ✅ Confidence score ≥ 0.85 for initial message
++- ✅ L1 correctly identifies SALES intent
++- ✅ Agent switches to L2_SALES
++- ✅ L2 Sales handles follow-up appropriately
++- ✅ No unexpected agent switches
++- ✅ Conversation history maintained
++
++**Return:**
++- Tuple(success: bool, message: str)
++
++**Logging:**
++- Log each step with timestamps
++- Log confidence scores
++- Log agent transitions
++- Log final state
++
++---
++
++#### E. Scenario 2: Low Confidence Clarification
++
++**Method:** `test_low_confidence_clarification() -> Tuple[bool, str]`
++**Purpose:** Verify clarification request when confidence < 0.85
++
++**Test Flow:**
++1. Create test client_id and session_id
++2. Send vague query: "I need help with something"
++3. Verify agent returns low confidence (< 0.85)
++4. Verify next_action = "CLARIFY_REQUEST"
++5. Verify response_text contains clarifying question
++6. Verify active_agent remains same (L1)
++7. Send clarified query: "I need help with my invoice"
++8. Verify confidence increases
++9. Verify routing to L2_BILLING
++
++**Success Criteria:**
++- ✅ Initial confidence < 0.85
++- ✅ CLARIFY_REQUEST action returned
++- ✅ Agent requests specific information
++- ✅ Agent stays active (no routing)
++- ✅ Clarified request processed correctly
++- ✅ Eventually routes to appropriate L2 agent
++
++**Return:**
++- Tuple(success: bool, message: str)
++
++**Edge Cases to Test:**
++- Multiple clarification rounds
++- User still vague after clarification
++- Maximum clarification attempts
++
++---
++
++#### F. Scenario 3: Complex Internal Reroute
++
++**Method:** `test_complex_internal_reroute() -> Tuple[bool, str]`
++**Purpose:** Verify L1 → L2 Billing → L1 → L2 Sales flow
++
++**Test Flow:**
++1. Create test client_id and session_id
++2. Send billing query: "Can you send me my latest invoice?"
++3. Verify L1 routes to L2_BILLING (confidence ≥ 0.85)
++4. Verify L2 Billing processes request
++5. Send mixed request: "Also, can I get a discount on my next purchase?"
++6. Verify L2 Billing detects sales intent
++7. Verify next_action = "INTERNAL_L1_TRANSFER"
++8. Verify agent switches back to L1_RECEPTIONIST
++9. Verify internal_route_flag = True in state
++10. Verify L1 processes discount query
++11. Verify L1 routes to L2_SALES
++12. Verify L2 Sales handles discount request
++13. Verify conversation history preserved throughout
++
++**Success Criteria:**
++- ✅ Initial routing L1 → L2 Billing correct
++- ✅ L2 Billing detects sales context
++- ✅ Internal transfer L2 Billing → L1 works
++- ✅ L1 correctly classifies sales intent
++- ✅ Final routing L1 → L2 Sales succeeds
++- ✅ All agent transitions logged
++- ✅ State maintained across 4 agent transitions
++- ✅ Full conversation history preserved
++
++**Return:**
++- Tuple(success: bool, message: str)
++
++**Complexity Variations:**
++- Test with 3-4 back-and-forth transfers
++- Test with unclear mixed intents requiring clarification mid-transfer
++
++---
++
++#### G. Scenario 4: Security & Data Segregation
++
++**Method:** `test_security_segregation() -> Tuple[bool, str]`
++**Purpose:** Verify strict client_id data partitioning
++
++**Test Flow:**
++1. Create two distinct client_ids: "client_A" and "client_B"
++2. Generate two separate JWT tokens
++3. Client A: Start conversation, send 3 messages
++4. Client B: Start conversation, send 3 messages
++5. Verify Client A cannot access Client B's conversation
++6. Verify Client B cannot access Client A's conversation
++7. Attempt cross-client session access
++8. Verify database queries filter by client_id
++9. Create test records for each client in database
++10. Verify Client A can only read their records
++11. Verify Client B can only read their records
++12. Attempt unauthorized update/delete operations
++13. Verify all operations fail with proper errors
++
++**Success Criteria:**
++- ✅ Each client has isolated conversation state
++- ✅ Database queries automatically filter by client_id
++- ✅ Cross-client access attempts fail
++- ✅ No data leakage between clients
++- ✅ JWT validation enforces client_id
++- ✅ Coordinator enforces segregation in all CRUD ops
++- ✅ Error messages don't expose other client data
++
++**Return:**
++- Tuple(success: bool, message: str)
++
++**Security Tests:**
++- Test with malformed JWT
++- Test with expired JWT
++- Test with tampered client_id in token
++- Test with missing Authorization header
++- Test with SQL injection attempts in client_id
++
++---
++
++#### H. Scenario 5: Concurrent Session Management
++
++**Method:** `test_concurrent_sessions() -> Tuple[bool, str]`
++**Purpose:** Verify multiple simultaneous conversations
++
++**Test Flow:**
++1. Create single client_id
++2. Start 5 different sessions (different session_ids)
++3. Send messages to each session concurrently
++4. Verify each session maintains independent state
++5. Verify no state bleeding between sessions
++6. Verify each session routes independently
++7. Verify conversation history isolated per session
++8. Test session cleanup (expired sessions)
++9. Verify active sessions remain unaffected
++
++**Success Criteria:**
++- ✅ Each session has unique conversation state
++- ✅ Messages routed to correct session
++- ✅ No cross-session contamination
++- ✅ Concurrent processing doesn't corrupt state
++- ✅ Session expiration works correctly
++- ✅ Active sessions preserved during cleanup
++
++**Return:**
++- Tuple(success: bool, message: str)
++
++---
++
++#### I. Database Audit Verification
++
++**Method:** `test_database_audit_fields() -> Tuple[bool, str]`
++**Purpose:** Verify all database records have proper audit fields
++
++**Test Flow:**
++1. Query all collections (prompts, clients, vendors)
++2. For each record, verify:
++   - `_id` exists and is valid
++   - `client_id` exists (where applicable)
++   - `created_at` is timezone-aware datetime
++   - `updated_at` is timezone-aware datetime
++   - `created_at <= updated_at`
++3. Create new record via coordinator
++4. Verify timestamps set correctly
++5. Update existing record
++6. Verify `updated_at` refreshed
++7. Verify `created_at` unchanged
++8. Check timestamp uses `datetime.now(datetime.UTC)` (not deprecated `utcnow()`)
++
++**Success Criteria:**
++- ✅ All records have required audit fields
++- ✅ All timestamps are timezone-aware
++- ✅ created_at never modified on update
++- ✅ updated_at refreshed on every update
++- ✅ No use of deprecated datetime methods
++- ✅ Timestamps in correct ISO format
++
++**Return:**
++- Tuple(success: bool, message: str)
++
++---
++
++#### J. LLM Integration & Error Handling
++
++**Method:** `test_llm_error_handling() -> Tuple[bool, str]`
++**Purpose:** Verify graceful handling of LLM failures
++
++**Test Scenarios:**
++1. Mock invalid JSON response from LLM
++2. Mock timeout from LLM API
++3. Mock rate limit error
++4. Mock malformed structured output
++5. Mock missing required fields in output
++
++**For Each Scenario:**
++- Verify coordinator returns fallback output
++- Verify fallback has confidence = 0.0
++- Verify fallback has next_action = CLARIFY_REQUEST
++- Verify error logged appropriately
++- Verify user receives helpful message
++- Verify system doesn't crash
++
++**Success Criteria:**
++- ✅ All LLM errors caught and handled
++- ✅ Fallback output is valid StructuredLLMOutput
++- ✅ User receives friendly error message
++- ✅ System remains operational after errors
++- ✅ Errors logged with full context
++- ✅ Retry logic works correctly (max 3 attempts)
++
++**Return:**
++- Tuple(success: bool, message: str)
++
++---
++
++#### K. Confidence Threshold Validation
++
++**Method:** `test_confidence_threshold_enforcement() -> Tuple[bool, str]`
++**Purpose:** Verify 0.85 threshold enforced correctly
++
++**Test Flow:**
++1. Mock agent responses with various confidence scores
++2. Test confidence = 0.84 → expect CLARIFY
++3. Test confidence = 0.85 → expect ROUTE
++4. Test confidence = 0.90 → expect ROUTE
++5. Test confidence = 0.50 → expect CLARIFY
++6. Verify orchestrator overrides low confidence actions
++7. Verify high confidence actions proceed
++
++**Test Matrix:**
++| Confidence | Recommended Action | Expected Result |
++|------------|-------------------|-----------------|
++| 0.84       | ROUTE_SALES       | CLARIFY (override) |
++| 0.85       | ROUTE_SALES       | ROUTE_SALES |
++| 0.90       | ROUTE_BILLING     | ROUTE_BILLING |
++| 0.70       | ROUTE_SALES       | CLARIFY (override) |
++| 0.95       | FINISH            | FINISH |
++
++**Success Criteria:**
++- ✅ Threshold of 0.85 enforced universally
++- ✅ Low confidence always triggers clarification
++- ✅ High confidence proceeds with routing
++- ✅ Orchestrator overrides agent recommendations
++- ✅ User informed of clarification need
++
++**Return:**
++- Tuple(success: bool, message: str)
++
++---
++
++#### L. Performance Testing
++
++**Method:** `test_performance_benchmarks() -> Tuple[bool, str]`
++**Purpose:** Measure system performance under load
++
++**Metrics to Measure:**
++1. Average response time per message
++2. Throughput (messages per second)
++3. Database query performance
++4. LLM API latency
++5. Memory usage over time
++6. Session management overhead
++
++**Test Load:**
++- 100 sequential messages
++- 50 concurrent sessions
++- Measure p50, p95, p99 latencies
++
++**Success Criteria:**
++- ✅ Average response time < 2 seconds
++- ✅ P95 response time < 5 seconds
++- ✅ System handles 50 concurrent sessions
++- ✅ No memory leaks over 1000 messages
++- ✅ Database queries < 100ms average
++- ✅ LLM calls < 1.5s average
++
++**Return:**
++- Tuple(success: bool, performance_metrics: dict)
++
++---
++
++#### M. Report Generation
++
++**Method:** `generate_verification_report() -> str`
++**Purpose:** Create comprehensive test results report
++
++**Report Sections:**
++1. Executive Summary
++   - Total tests run
++   - Pass/fail count
++   - Overall success percentage
++   - Critical failures highlighted
++
++2. Detailed Results
++   - Each test scenario with pass/fail
++   - Error messages for failures
++   - Performance metrics
++   - Timestamps of test execution
++
++3. Database Verification
++   - Audit field compliance
++   - Data segregation status
++   - Record counts
++
++4. Security Verification
++   - JWT authentication status
++   - Client_id segregation status
++   - Security test results
++
++5. Recommendations
++   - Issues requiring attention
++   - Performance optimization suggestions
++   - Security improvements needed
++
++**Output Format:**
++- Markdown file saved to `docs/verification_report.md`
++- Console output with color coding (green/red)
++- JSON file for automated processing
++
++---
++
++#### N. Helper Methods
++
++**Method:** `_create_test_jwt(client_id: str) -> str`
++**Purpose:** Generate test JWT token
++
++**Requirements:**
++- Include client_id in claims
++- Set reasonable expiration
++- Use same secret as production
++- Return encoded token
++
++---
++
++**Method:** `_mock_llm_response(confidence: float, intent: str, action: str) -> Dict`
++**Purpose:** Create mock LLM response for testing
++
++**Requirements:**
++- Return valid StructuredLLMOutput format
++- Allow customization of confidence/intent/action
++- Include realistic response_text
++
++---
++
++**Method:** `_verify_state_integrity(state: ConversationState) -> bool`
++**Purpose:** Validate conversation state structure
++
++**Requirements:**
++- Check all required fields present
++- Verify types are correct
++- Ensure history is properly formatted
++- Validate client_id is set
++
++---
++
++**Method:** `_cleanup_test_data(client_id: str) -> None`
++**Purpose:** Remove test records after testing
++
++**Requirements:**
++- Delete all test conversations
++- Remove test database records
++- Clear session cache
++- Log cleanup operations
++
++---
++
++### 2. `tests/test_integration.py` (NEW)
++**Purpose:** Automated integration tests using pytest
++
++---
++
++#### A. Test Fixtures
++
++**Fixture:** `test_client`
++**Purpose:** Create Flask test client
++
++**Fixture:** `test_orchestrator`
++**Purpose:** Create orchestrator instance with test config
++
++**Fixture:** `test_jwt_token`
++**Purpose:** Generate valid JWT for testing
++
++**Fixture:** `mock_llm_response`
++**Purpose:** Mock Gemini API responses
++
++---
++
++#### B. Integration Test Cases
++
++**Test:** `test_end_to_end_sales_flow(test_client, test_jwt_token)`
++**Purpose:** Complete sales conversation flow
++
++**Test:** `test_end_to_end_billing_flow(test_client, test_jwt_token)`
++**Purpose:** Complete billing conversation flow
++
++**Test:** `test_internal_transfer_flow(test_client, test_jwt_token)`
++**Purpose:** L2 Billing → L1 → L2 Sales flow
++
++**Test:** `test_multi_turn_conversation(test_client, test_jwt_token)`
++**Purpose:** Extended conversation maintaining context
++
++**Test:** `test_authentication_flow(test_client)`
++**Purpose:** Login, chat, token refresh, logout
++
++**Test:** `test_concurrent_clients(test_client)`
++**Purpose:** Multiple clients with data isolation
++
++---
++
++### 3. `tests/conftest.py` (NEW)
++**Purpose:** Pytest configuration and shared fixtures
++
++**Fixtures to Define:**
++- Database connection with test database
++- Mock LLM client
++- Test configuration manager
++- Sample conversation data
++- Test JWT tokens
++- Cleanup hooks
++
++---
++
++### 4. `tests/fixtures/test_data.json` (NEW)
++**Purpose:** Test conversation scenarios
++
++**Required Data:**
++```json
++{
++  "scenarios": [
++    {
++      "name": "direct_sales",
++      "messages": [
++        {"role": "user", "content": "I want to buy premium package"},
++        {"role": "assistant", "expected_agent": "L2_SALES"}
++      ]
++    },
++    {
++      "name": "low_confidence",
++      "messages": [
++        {"role": "user", "content": "I need help"},
++        {"role": "assistant", "expected_action": "CLARIFY_REQUEST"}
++      ]
++    },
++    {
++      "name": "complex_reroute",
++      "messages": [
++        {"role": "user", "content": "Show me my invoice"},
++        {"role": "assistant", "expected_agent": "L2_BILLING"},
++        {"role": "user", "content": "Can I get a discount?"},
++        {"role": "assistant", "expected_agent": "L2_SALES"}
++      ]
++    }
++  ]
++}
++```
++
++---
++
++### 5. `tests/fixtures/mock_responses.json` (NEW)
++**Purpose:** Mock LLM responses for testing
++
++**Required Mock Data:**
++```json
++{
++  "high_confidence_sales": {
++    "response_text": "I'll connect you with our sales team.",
++    "confidence_score": 0.92,
++    "primary_intent": "SALES",
++    "next_action": "ROUTE_SALES"
++  },
++  "low_confidence": {
++    "response_text": "Could you please clarify what you need help with?",
++    "confidence_score": 0.65,
++    "primary_intent": "UNKNOWN",
++    "next_action": "CLARIFY_REQUEST"
++  },
++  "internal_transfer": {
++    "response_text": "I'll transfer you back for proper routing.",
++    "confidence_score": 0.88,
++    "primary_intent": "BILLING",
++    "next_action": "INTERNAL_L1_TRANSFER"
++  }
++}
++```
++
++---
++
++### 6. `docs/test_scenarios.md` (NEW)
++**Purpose:** Comprehensive test scenario documentation
++
++**Required Sections:**
++
++**1. Scenario Catalog**
++- List of all test scenarios
++- Purpose of each scenario
++- Expected outcomes
++- Prerequisites
++
++**2. Test Data Requirements**
++- Required database records
++- Test client_ids
++- JWT tokens needed
++- Mock configurations
++
++**3. Execution Instructions**
++- How to run verification script
++- How to run pytest tests
++- How to generate reports
++- How to interpret results
++
++**4. Edge Cases Documented**
++- Boundary conditions
++- Error conditions
++- Unusual user behaviors
++- System limits
++
++---
++
++### 7. `docs/verification_report.md` (TEMPLATE)
++**Purpose:** Template for test results documentation
++
++**Template Structure:**
++
++```markdown
++# ReceptiFlow AI - Verification Report
++
++**Date:** {timestamp}
++**Version:** Phase 5
++**Tester:** {name}
++
++## Executive Summary
++- **Total Tests:** X
++- **Passed:** Y
++- **Failed:** Z
++- **Success Rate:** XX%
++
++## Test Results
++
++### ✅ Passed Tests
++1. Direct Sales Intent: PASS
++   - Confidence: 0.92
++   - Routing: Correct
++   
++### ❌ Failed Tests
++1. Low Confidence Clarification: FAIL
++   - Expected: CLARIFY_REQUEST
++   - Actual: ROUTE_SALES
++   - Error: Threshold not enforced
++
++## Performance Metrics
++- Average Response Time: Xms
++- P95 Latency: Xms
++- Throughput: X msg/sec
++
++## Security Verification
++- ✅ JWT Authentication: Working
++- ✅ Data Segregation: Verified
++- ❌ Rate Limiting: Not Implemented
++
++## Recommendations
++1. Fix threshold enforcement in orchestrator
++2. Implement rate limiting
++3. Optimize database queries
++```
++
++---
++
++## ✅ Phase 5 Completion Criteria
++
++### Verification Script
++- [ ] All 4 required conversation flows tested
++- [ ] Direct sales intent test passes
++- [ ] Low confidence clarification test passes
++- [ ] Complex internal reroute test passes
++- [ ] Security segregation test passes
++- [ ] Concurrent session test passes
++- [ ] Database audit verification passes
++- [ ] LLM error handling test passes
++- [ ] Confidence threshold test passes
++- [ ] Performance benchmarks measured
++- [ ] Verification report generated
++
++### Integration Tests
++- [ ] End-to-end sales flow test passes
++- [ ] End-to-end billing flow test passes
++- [ ] Internal transfer flow test passes
++- [ ] Multi-turn conversation test passes
++- [ ] Authentication flow test passes
++- [ ] Concurrent clients test passes
++- [ ] All pytest tests pass with >90% coverage
++
++### Data Validation
++- [ ] All database records have _id
++- [ ] All records have created_at (timezone-aware)
++- [ ] All records have updated_at (timezone-aware)
++- [ ] created_at ≤ updated_at for all records
++- [ ] client_id present where required
++- [ ] No deprecated datetime.now(datetime.UTC)now() usage
++
++### Security Validation
++- [ ] JWT validation works on all protected routes
++- [ ] Invalid tokens rejected with 401
++- [ ] Expired tokens rejected
++- [ ] Client_id segregation enforced
++- [ ] Cross-client access blocked
++- [ ] Database queries auto-filter by client_id
++- [ ] No data leakage between clients
++
++### Agent Behavior
++- [ ] L1 correctly classifies intents
++- [ ] L1 routes to L2 Sales for sales queries
++- [ ] L1 routes to L2 Billing for billing queries
++- [ ] L1 requests clarification for low confidence
++- [ ] L2 Sales cannot transfer to other agents
++- [ ] L2 Billing can transfer back to L1
++- [ ] All agents return valid StructuredLLMOutput
++
++### Orchestrator Behavior
++- [ ] Confidence threshold (0.85) enforced
++- [ ] Low confidence overrides routing actions
++- [ ] External transfers (L1→L2) work correctly
++- [ ] Internal transfers (L2→L1) work correctly
++- [ ] Conversation state maintained across transfers
++- [ ] System alerts generated for rerouting
++- [ ] Session management works correctly
++
++### Error Handling
++- [ ] Invalid LLM responses handled gracefully
++- [ ] Network errors don't crash system
++- [ ] Database errors logged and reported
++- [ ] Fallback outputs are valid
++- [ ] User receives helpful error messages
++- [ ] System recovers from errors
++
++### Performance
++- [ ] Average response time < 2 seconds
++- [ ] P95 latency < 5 seconds
++- [ ] System handles 50 concurrent sessions
++- [ ] No memory leaks
++- [ ] Database queries performant
++- [ ] LLM calls within acceptable latency
++
++---
++
++## 🧪 Testing Execution Plan
++
++### Phase 5A: Script Development (Week 1)
++- [ ] Create verification script structure
++- [ ] Implement test scenario methods
++- [ ] Create test data fixtures
++- [ ] Develop mock responses
++
++### Phase 5B: Test Execution (Week 2)
++- [ ] Run all verification scenarios
++- [ ] Execute integration tests
++- [ ] Perform security testing
++- [ ] Conduct performance testing
++
++### Phase 5C: Issue Resolution (Week 3)
++- [ ] Fix identified bugs
++- [ ] Optimize performance bottlenecks
++- [ ] Address security findings
++- [ ] Re-run failed tests
++
++### Phase 5D: Documentation (Week 4)
++- [ ] Generate verification report
++- [ ] Document all test scenarios
++- [ ] Create troubleshooting guide
++- [ ] Update system documentation
++
++---
++
++## 🔧 Test Environment Setup
++
++### Prerequisites
++- MongoDB test database (isolated from production)
++- Gemini API test key (or mock)
++- Test client_ids configured
++- JWT secret for test tokens
++- Clean database state before each test run
++
++### Configuration
++- Use separate config for testing
++- Mock LLM responses for deterministic tests
++- Use in-memory database for unit tests
++- Test database cleanup after each run
++
++---
++
++## 📊 Success Metrics
++
++### Code Coverage
++- Target: >85% code coverage
++- Critical paths: 100% coverage
++- Edge cases: Well documented
++- Integration points: Fully tested
++
++### Test Quality
++- All tests are repeatable
++- Tests are independent (no interdependencies)
++- Clear pass/fail criteria
++- Comprehensive error checking
++
++### Documentation
++- All scenarios documented
++- Test data requirements clear
++- Execution instructions complete
++- Results template provided
++
++---
++
++## ⚠️ Critical Reminders
++
++- **ALWAYS** clean up test data after execution
++- **ALWAYS** use separate test database
++- **ALWAYS** verify client_id segregation
++- **ALWAYS** test with multiple concurrent sessions
++- **ALWAYS** test error conditions
++- **ALWAYS** measure performance under load
++- **ALWAYS** document test failures
++- **ALWAYS** re-run tests after fixes
++- **ALWAYS** generate final verification report
++- **ALWAYS** commit test code to version control
++
++---
++
++## 🚀 Post-Phase 5 Actions
++
++### If All Tests Pass
++1. Generate final verification report
++2. Tag repository with version
++3. Create production deployment checklist
++4. Schedule production deployment
++5. Prepare monitoring and alerting
++
++### If Tests Fail
++1. Document all failures
++2. Prioritize critical vs. non-critical
++3. Create bug fix tickets
++4. Re-run Phase 5 after fixes
++5. Update documentation with learnings
++
++---
++
++*This documentation serves as the complete specification for Phase 5 implementation. All testing must strictly adhere to these requirements to ensure system quality and reliability.*
+\ No newline at end of file
+diff --git a/docs/receptiflow-instructions.md b/docs/receptiflow-instructions.md
+new file mode 100644
+index 0000000..aa6e316
+--- /dev/null
++++ b/docs/receptiflow-instructions.md
+@@ -0,0 +1,334 @@
++# ReceptiFlow AI - Implementation Instructions
++
++## Project Overview
++**ReceptiFlow AI** is an agentic receptionist application that uses AI to intelligently route and handle customer inquiries through a hierarchical agent system.
++
++---
++
++## Key Architecture Components
++
++### 1. Agent Hierarchy (3 Levels)
++- **L1 Receptionist**: Primary entry point, classifies intent (Sales/Billing/Clarify)
++- **L2 Sales Agent**: Handles sales inquiries, discounts, purchases
++- **L2 Billing Agent**: Handles invoices, payments, account status; can route back to L1
++- **Worker Coordinator**: Manages backend services (Database, Email, API workers)
++
++### 2. Core Technical Requirements
++- **Language**: Python
++- **Data Models**: Pydantic V2
++- **Database**: MongoDB (with strict client_id segregation)
++- **LLM**: Gemini SDK
++- **Authentication**: JWT-based (mandatory)
++- **Time Handling**: `datetime.now(datetime.now(datetime.UTC))` (not deprecated `utcnow()`)
++
++### 3. Critical Design Patterns
++- **Single Responsibility Principle**: Each class has one focused purpose
++- **Modular Architecture**: Each class in its own file
++- **Confidence-Based Routing**: Agents return structured JSON with confidence scores (0.0-1.0)
++- **State Machine**: Orchestrator manages transitions based on confidence and intent
++
++### 4. Agent Output Schema (Universal)
++All agents must return this structured JSON format:
++```json
++{
++  "response_text": "string (the message for the client)",
++  "confidence_score": "float (0.0 to 1.0)",
++  "primary_intent": "string (SALES|BILLING|CLARIFY|UNKNOWN)",
++  "next_action": "string (ROUTE_SALES|ROUTE_BILLING|INTERNAL_L1_TRANSFER|RESPOND_TO_CLIENT|CLARIFY_REQUEST|FINISH)"
++}
++```
++
++### 5. Routing Rules (Priority Order)
++The Orchestrator applies these rules in order:
++
++1. **Confidence Override (< 0.85)**: 
++   - Ignore recommended action
++   - Send clarification request to client
++   - Keep current agent active
++
++2. **External Transfer (L1 Output)**:
++   - `ROUTE_SALES` → Switch to L2 Sales Agent
++   - `ROUTE_BILLING` → Switch to L2 Billing Agent
++
++3. **Internal Transfer (L2 Billing Output)**:
++   - `INTERNAL_L1_TRANSFER` → Switch back to L1 Receptionist
++
++4. **Client Response**:
++   - `RESPOND_TO_CLIENT` or `FINISH` → Display response, keep current agent
++
++### 6. File Structure (8 Core Files)
++
++| File | Purpose | Key Components |
++|------|---------|----------------|
++| `utils.py` | Configuration & Logging | `load_config()`, `setup_logging()` |
++| `models.py` | Data Structures | Pydantic V2 Models (ConversationState, AgentPrompt, StructuredLLMOutput) |
++| `coordinator.py` | External I/O & Security | WorkerCoordinatorAgent |
++| `agents.py` | Agent Business Logic | BaseAgent, L1Receptionist, L2SalesAgent, L2BillingAgent |
++| `orchestrator.py` | Flow Control & State Machine | Orchestrator Class |
++| `server.py` | Application Entry Point | Flask/Web Server, JWT Auth Middleware |
++| `seed_db.py` | Utility Script | `seed_prompts()` function |
++| `test_script.py` | Verification Script | `run_tests()`, Flow Simulations |
++
++### 7. Data Models (Pydantic V2)
++
++#### AgentPrompt (MongoDB: `prompts` collection)
++- `_id` (unique ID)
++- `agent_name`
++- `system_prompt`
++- `persona_description`
++- `created_at`, `updated_at` (timezone-aware datetime)
++
++#### Client/Vendor (MongoDB: `clients`, `vendors` collections)
++- `_id` (unique ID)
++- `id` (business ID)
++- `name`
++- `account_status`
++- `account_history` (JSON string)
++- `created_at`, `updated_at` (timezone-aware datetime)
++
++#### ConversationState (In-memory, passed between agents)
++- `client_id` (extracted from JWT)
++- `current_agent`
++- `history` (list of messages)
++- `internal_route_flag`
++
++### 8. Security Requirements (MANDATORY)
++
++#### JWT Authentication
++- All `/chat` endpoints MUST validate JWT in request headers
++- Extract `client_id` from decoded token
++- Return 401 Unauthorized if token missing/invalid
++
++#### Data Segregation
++- ALL database operations MUST include `client_id` in queries
++- Worker Coordinator enforces data partitioning
++- Database methods: `create_record()`, `read_record()`, `update_record()`, `delete_record()`
++- Each method accepts `client_id` as first parameter
++
++### 9. Worker Coordinator Agent Responsibilities
++
++#### Database Handler Methods
++```python
++def create_record(client_id, collection, data):
++    """Insert with _id, created_at/updated_at, and client_id"""
++    
++def read_record(client_id, collection, query):
++    """Retrieve data, filtering by client_id"""
++    
++def update_record(client_id, collection, query, updates):
++    """Update records, filtering by client_id, refresh updated_at"""
++    
++def delete_record(client_id, collection, query):
++    """Delete records, filtering by client_id"""
++```
++
++#### LLM Handler Methods
++```python
++def call_llm(history, system_prompt):
++    """
++    - Handle Gemini SDK interaction
++    - Return structured JSON output
++    - MUST validate with Pydantic V2
++    - If malformed JSON: return 0% confidence + CLARIFY_REQUEST
++    """
++```
++
++### 10. Frontend Requirements (Transparent Web Chat Interface)
++
++#### A. Status Panel (Persistent Display)
++- **Active Agent**: Current agent name (e.g., "L2 Billing Agent")
++- **Confidence Meter**: Visual indicator with status
++  - Green: PROCEED (≥ 85%)
++  - Red/Yellow: CLARIFY (< 85%)
++
++#### B. Message Distinction
++- **User Messages**: Right-aligned, blue background
++- **Agent Responses**: Left-aligned, light background, agent name above
++- **Low Confidence**: Yellow/red border on clarification requests
++
++#### C. System Alerts (Rerouting Notifications)
++Centered messages with distinct backgrounds:
++
++| Action | Notification Example | Style |
++|--------|---------------------|-------|
++| L1 REROUTE | → System Handover: L1 identified 'Sales' intent. Rerouting to L2 Sales Agent. | Green background |
++| INTERNAL REROUTE | ← Internal Handover: L2 Billing requires Sales input. Sending back to L1. | Blue background |
++| CLARIFY | ▲ ATTENTION: Agent confidence is low (78%). Please provide more detail. | Yellow background, bold |
++
++---
++
++## Development Phases
++
++### Phase 1: Foundations and Data Layer
++**Files to CREATE:**
++- `utils.py` - Configuration loading and logging setup
++- `models.py` - All Pydantic V2 schemas for I/O and state
++- `agents.py` - Define empty structural BaseAgent class only
++- `seed_db.py` - Script to populate prompts collection
++
++**Deliverables:**
++- Configuration system operational
++- All data models defined
++- Database seeding capability
++
++### Phase 2 & 3: Core Engine and I/O Logic
++**Files to CREATE:**
++- `coordinator.py` - DB access, JWT validation, LLM calls, Pydantic output validation
++- `orchestrator.py` - Central state machine and routing rules
++
++**Files to UPDATE:**
++- `agents.py` - Fully implement L1, L2 Sales, and L2 Billing agents
++
++**Deliverables:**
++- Worker Coordinator operational
++- Orchestrator implements routing rules
++- All agents functional with confidence logic
++
++### Phase 4: Web Application and Security
++**Files to CREATE:**
++- `server.py` - Web server, `/chat` endpoint, JWT authentication middleware
++
++**Deliverables:**
++- API endpoints operational
++- JWT authentication enforced
++- Frontend integration ready
++
++### Phase 5: Verification
++**Files to CREATE:**
++- `test_script.py` - Simulate complex conversation flows and verify data segregation
++
++**Test Scenarios:**
++1. Direct Sales Intent (L1 → L2 Sales)
++2. Low Confidence Clarification (L1 → L1)
++3. Complex Internal Reroute (L1 → L2 Billing → L1 → L2 Sales)
++4. Security/Segregation Test (Two different client_ids)
++
++---
++
++## Agent-Specific Logic
++
++### L1 Receptionist
++- **Responsibility**: Classification & External Routing
++- **Routing Decisions**: 
++  - `ROUTE_SALES` (confidence ≥ 85%)
++  - `ROUTE_BILLING` (confidence ≥ 85%)
++  - `CLARIFY_REQUEST` (confidence < 85% or vague intent)
++
++### L2 Sales Agent
++- **Responsibility**: Execution & Final Response
++- **Routing Decisions**: 
++  - `RESPOND_TO_CLIENT`
++  - `FINISH`
++  - `CLARIFY_REQUEST` (if confidence fails)
++- **Cannot**: Route to L1 or Billing
++
++### L2 Billing Agent
++- **Responsibility**: Execution & Internal Routing
++- **Routing Decisions**: 
++  - `RESPOND_TO_CLIENT`
++  - `FINISH`
++  - `INTERNAL_L1_TRANSFER` (if Sales issue raised)
++  - `CLARIFY_REQUEST` (if confidence fails)
++
++---
++
++## Coding Standards
++
++### Mandatory Rules
++1. **Time Handling**: Use `datetime.now(datetime.now(datetime.UTC))` exclusively
++2. **Data Models**: All models use Pydantic V2
++3. **File Structure**: Each class in its own file
++4. **Method Simplicity**: Complex methods broken into private helper methods
++5. **Code Wrapper**: All code snippets wrapped in class definitions
++
++### Class Design
++```python
++class BaseAgent:
++    """Abstract base for all agents"""
++    def __init__(self, name: str, prompt_data: dict, coordinator):
++        self.name = name
++        self.coordinator = coordinator  # Reference to WorkerCoordinatorAgent
++        
++    def _generate_llm_response(self, conversation_history: list, system_instruction: str) -> dict:
++        """Delegates LLM API call to Worker Coordinator"""
++        return self.coordinator.call_llm(conversation_history, system_instruction)
++    
++    def process_request(self, state: ConversationState) -> dict:
++        """Main execution method (to be overridden)"""
++        raise NotImplementedError
++        
++    def calculate_confidence(self, llm_output: str) -> float:
++        """Parse LLM output to return confidence (0.0 to 1.0)"""
++        raise NotImplementedError
++```
++
++---
++
++## Key Success Criteria
++
++✅ Confidence-based routing works correctly (< 0.85 triggers clarification)  
++✅ Data segregation by client_id enforced in all DB operations  
++✅ JWT authentication mandatory on all API endpoints  
++✅ LLM output validated with Pydantic V2  
++✅ All timestamps use timezone-aware datetime  
++✅ GUI visualizes agent flow transparently  
++✅ Agent state passed correctly through transitions  
++✅ Internal routing (L2 Billing → L1) functions properly  
++
++---
++
++## Business Context
++
++### Value Proposition
++- **Cost Savings**: 97-98% reduction vs. human staffing
++- **24/7 Availability**: 99.97% uptime vs. 94.2% with humans
++- **Accuracy**: 99.7% vs. 85% human average
++- **Scalability**: Unlimited simultaneous conversations
++- **Revenue Protection**: Capture opportunities outside business hours
++
++### Use Cases
++- Legal firms: After-hours case intake
++- Healthcare: Patient appointment scheduling
++- Property management: Emergency triage
++- Professional services: Lead qualification
++- Multi-location businesses: Consistent brand experience
++
++---
++
++## Implementation Timeline
++
++| Phase | Duration | Investment |
++|-------|----------|-----------|
++| Phase 1: Foundations | 2-3 weeks | 40 hours staff time |
++| Phase 2-3: Core Engine | 3-4 weeks | 60 hours staff time + $2,400 setup |
++| Phase 4: Web App | 2-3 weeks | 40 hours staff time |
++| Phase 5: Verification | 1-2 weeks | 32 hours staff time |
++| **Total** | **8-12 weeks** | **$11,000** |
++
++**Expected First-Month Savings**: $35,000+  
++**Payback Period**: 10 days
++
++---
++
++## Next Steps
++
++1. **Start with Phase 1**: Create `utils.py` and `models.py`
++2. **Validate Configuration**: Ensure .env file setup with API keys
++3. **Initialize Database**: Run `seed_db.py` to populate prompts
++4. **Build Incrementally**: Test each phase before proceeding
++5. **Use Simulator**: Model workflows before coding
++
++---
++
++## Critical Reminders
++
++⚠️ **NEVER** use deprecated `datetime.now(datetime.UTC)now()`  
++⚠️ **ALWAYS** filter database queries by `client_id`  
++⚠️ **ALWAYS** validate JWT on API endpoints  
++⚠️ **ALWAYS** use Pydantic V2 for data validation  
++⚠️ **ALWAYS** break complex methods into helper functions  
++⚠️ **ALWAYS** implement confidence threshold checks (0.85)  
++
++---
++
++*This document serves as the master reference for ReceptiFlow AI implementation. All code generation must adhere to these specifications.*
+\ No newline at end of file
+diff --git a/frontend/app.js b/frontend/app.js
+new file mode 100644
+index 0000000..cb67ceb
+--- /dev/null
++++ b/frontend/app.js
+@@ -0,0 +1,291 @@
++// File: frontend/app.js
++
++/**
++ * ReceptiFlow AI - Frontend JavaScript Application
++ * Phase 0: Basic chat interface with API integration
++ */
++
++// ==================== Application State ====================
++let isProcessing = false;
++
++// ==================== DOM Elements ====================
++const chatMessages = document.getElementById('chat-messages');
++const userInput = document.getElementById('user-input');
++const sendButton = document.getElementById('send-button');
++const activeAgentDisplay = document.getElementById('active-agent');
++const confidenceBar = document.getElementById('confidence-bar');
++const confidenceValue = document.getElementById('confidence-value');
++const statusBadge = document.getElementById('status-badge');
++
++// ==================== Event Listeners ====================
++document.addEventListener('DOMContentLoaded', () => {
++    initializeApp();
++});
++
++sendButton.addEventListener('click', () => {
++    handleSendMessage();
++});
++
++userInput.addEventListener('keypress', (e) => {
++    handleKeyPress(e);
++});
++
++// ==================== Initialization ====================
++function initializeApp() {
++    // Focus on input field
++    userInput.focus();
++    
++    // Display welcome message (already in HTML)
++    console.log('ReceptiFlow AI initialized - Phase 0');
++}
++
++// ==================== Event Handlers ====================
++function handleSendMessage() {
++    const message = userInput.value.trim();
++    
++    if (!message || isProcessing) {
++        return;
++    }
++    
++    // Disable input during processing
++    setProcessingState(true);
++    
++    // Display user message immediately
++    appendMessage('user', message, {});
++    
++    // Clear input
++    userInput.value = '';
++    
++    // Send message to API
++    sendChatMessage(message);
++}
++
++function handleKeyPress(e) {
++    if (e.key === 'Enter') {
++        handleSendMessage();
++    }
++}
++
++// ==================== API Communication ====================
++async function sendChatMessage(message) {
++    try {
++        const response = await fetch('/chat', {
++            method: 'POST',
++            headers: {
++                'Content-Type': 'application/json'
++            },
++            body: JSON.stringify({
++                message: message
++            })
++        });
++        
++        if (!response.ok) {
++            throw new Error(`HTTP error! status: ${response.status}`);
++        }
++        
++        const data = await response.json();
++        handleChatResponse(data);
++        
++    } catch (error) {
++        console.error('Error sending message:', error);
++        appendSystemAlert('error', 'Failed to send message. Please try again.');
++    } finally {
++        setProcessingState(false);
++    }
++}
++
++function handleChatResponse(data) {
++    // Extract response data
++    const agentResponse = data.message || 'No response received';
++    const agentName = data.agent || 'Unknown';
++    const confidence = data.confidence || 0.0;
++    
++    // Update status panel
++    updateStatusPanel({
++        agent: agentName,
++        confidence: confidence,
++        status: 'Ready'
++    });
++    
++    // Display agent message
++    appendMessage('agent', agentResponse, {
++        agent_name: agentName,
++        confidence: confidence,
++        timestamp: data.timestamp
++    });
++    
++    // Scroll to bottom
++    scrollToBottom();
++}
++
++// ==================== UI Update Functions ====================
++function updateStatusPanel(data) {
++    // Update active agent
++    if (data.agent) {
++        activeAgentDisplay.textContent = formatAgentName(data.agent);
++    }
++    
++    // Update confidence meter
++    if (data.confidence !== undefined) {
++        updateConfidenceMeter(data.confidence);
++    }
++    
++    // Update status badge
++    if (data.status) {
++        updateStatusBadge(data.status);
++    }
++}
++
++function updateConfidenceMeter(confidence) {
++    const percentage = Math.round(confidence * 100);
++    
++    // Update bar width
++    confidenceBar.style.width = `${percentage}%`;
++    
++    // Update percentage text
++    confidenceValue.textContent = `${percentage}%`;
++    
++    // Update color based on threshold
++    if (confidence >= 0.85) {
++        confidenceBar.style.backgroundColor = '#10b981'; // Green
++    } else if (confidence >= 0.75) {
++        confidenceBar.style.backgroundColor = '#f59e0b'; // Yellow
++    } else {
++        confidenceBar.style.backgroundColor = '#ef4444'; // Red
++    }
++}
++
++function updateStatusBadge(status) {
++    statusBadge.textContent = status;
++    
++    // Remove all status classes
++    statusBadge.classList.remove('processing', 'error', 'disconnected');
++    
++    // Add appropriate class
++    if (status === 'Processing') {
++        statusBadge.classList.add('processing');
++    } else if (status === 'Error') {
++        statusBadge.classList.add('error');
++    } else if (status === 'Disconnected') {
++        statusBadge.classList.add('disconnected');
++    }
++}
++
++function appendMessage(type, content, metadata) {
++    const messageDiv = document.createElement('div');
++    messageDiv.className = `message ${type}-message`;
++    
++    if (type === 'agent') {
++        // Agent message with header
++        const header = document.createElement('div');
++        header.className = 'message-header';
++        header.textContent = metadata.agent_name || 'Agent';
++        messageDiv.appendChild(header);
++        
++        // Check for low confidence
++        if (metadata.confidence && metadata.confidence < 0.85) {
++            messageDiv.classList.add('low-confidence');
++        }
++    }
++    
++    // Message content
++    const contentDiv = document.createElement('div');
++    contentDiv.className = 'message-content';
++    contentDiv.textContent = content;
++    messageDiv.appendChild(contentDiv);
++    
++    // Add confidence warning if low
++    if (type === 'agent' && metadata.confidence && metadata.confidence < 0.85) {
++        const warningDiv = document.createElement('div');
++        warningDiv.className = 'confidence-warning';
++        warningDiv.textContent = `⚠️ Confidence: ${Math.round(metadata.confidence * 100)}%`;
++        messageDiv.appendChild(warningDiv);
++    }
++    
++    // Timestamp
++    const timestamp = document.createElement('div');
++    timestamp.className = 'message-timestamp';
++    timestamp.textContent = formatTimestamp(metadata.timestamp || new Date().toISOString());
++    messageDiv.appendChild(timestamp);
++    
++    // Append to chat
++    chatMessages.appendChild(messageDiv);
++    scrollToBottom();
++}
++
++function appendSystemAlert(alertType, message) {
++    const alertDiv = document.createElement('div');
++    alertDiv.className = `system-alert alert-${alertType}`;
++    
++    // Icon
++    const icon = document.createElement('div');
++    icon.className = 'alert-icon';
++    icon.textContent = getAlertIcon(alertType);
++    alertDiv.appendChild(icon);
++    
++    // Message
++    const messageDiv = document.createElement('div');
++    messageDiv.className = 'alert-message';
++    messageDiv.textContent = message;
++    alertDiv.appendChild(messageDiv);
++    
++    // Append to chat
++    chatMessages.appendChild(alertDiv);
++    scrollToBottom();
++}
++
++function scrollToBottom() {
++    chatMessages.scrollTop = chatMessages.scrollHeight;
++}
++
++function setProcessingState(processing) {
++    isProcessing = processing;
++    
++    if (processing) {
++        userInput.disabled = true;
++        sendButton.disabled = true;
++        updateStatusBadge('Processing');
++    } else {
++        userInput.disabled = false;
++        sendButton.disabled = false;
++        updateStatusBadge('Ready');
++        userInput.focus();
++    }
++}
++
++// ==================== Utility Functions ====================
++function formatAgentName(agentName) {
++    const agentNameMap = {
++        'L1_RECEPTIONIST': 'L1 Receptionist',
++        'L2_SALES': 'L2 Sales Agent',
++        'L2_BILLING': 'L2 Billing Agent'
++    };
++    
++    return agentNameMap[agentName] || agentName;
++}
++
++function formatTimestamp(isoString) {
++    try {
++        const date = new Date(isoString);
++        return date.toLocaleTimeString('en-US', {
++            hour: 'numeric',
++            minute: '2-digit',
++            hour12: true
++        });
++    } catch (error) {
++        return '--:--';
++    }
++}
++
++function getAlertIcon(alertType) {
++    const iconMap = {
++        'route-sales': '→',
++        'route-billing': '→',
++        'internal-transfer': '←',
++        'clarify': '⚠️',
++        'info': 'ℹ️',
++        'error': '❌'
++    };
++    
++    return iconMap[alertType] || 'ℹ️';
++}
+\ No newline at end of file
+diff --git a/frontend/index.html b/frontend/index.html
+new file mode 100644
+index 0000000..c87b995
+--- /dev/null
++++ b/frontend/index.html
+@@ -0,0 +1,66 @@
++<!DOCTYPE html>
++<html lang="en">
++<head>
++    <meta charset="UTF-8">
++    <meta name="viewport" content="width=device-width, initial-scale=1.0">
++    <title>ReceptiFlow AI - Customer Support</title>
++    <link rel="stylesheet" href="styles.css">
++</head>
++<body>
++    <div class="app-container">
++        <!-- Status Panel -->
++        <aside class="status-panel">
++            <h2 class="status-panel-title">System Status</h2>
++            
++            <div class="status-item">
++                <span class="status-label">Active Agent:</span>
++                <span class="status-value" id="active-agent">L1 Receptionist</span>
++            </div>
++            
++            <div class="status-item">
++                <span class="status-label">Confidence:</span>
++                <div class="confidence-meter">
++                    <div class="confidence-bar-container">
++                        <div class="confidence-bar" id="confidence-bar" style="width: 0%;"></div>
++                    </div>
++                    <span class="confidence-value" id="confidence-value">--</span>
++                </div>
++            </div>
++            
++            <div class="status-item">
++                <span class="status-label">Status:</span>
++                <span class="status-badge" id="status-badge">Ready</span>
++            </div>
++        </aside>
++        
++        <!-- Chat Container -->
++        <main class="chat-container">
++            <header class="chat-header">
++                <h1>ReceptiFlow AI</h1>
++                <p class="chat-subtitle">Intelligent Customer Support Assistant</p>
++            </header>
++            
++            <div class="chat-messages" id="chat-messages">
++                <div class="system-alert alert-info">
++                    <div class="alert-icon">ℹ️</div>
++                    <div class="alert-message">Welcome to ReceptiFlow AI. How can I assist you today?</div>
++                </div>
++            </div>
++            
++            <div class="chat-input-container">
++                <input 
++                    type="text" 
++                    id="user-input" 
++                    class="chat-input"
++                    placeholder="Type your message..." 
++                    autocomplete="off"
++                    autofocus
++                >
++                <button id="send-button" class="send-button">Send</button>
++            </div>
++        </main>
++    </div>
++    
++    <script src="app.js"></script>
++</body>
++</html>
+\ No newline at end of file
+diff --git a/frontend/styles.css b/frontend/styles.css
+new file mode 100644
+index 0000000..dc20161
+--- /dev/null
++++ b/frontend/styles.css
+@@ -0,0 +1,351 @@
++/* File: frontend/styles.css */
++
++/* ==================== Reset & Base Styles ==================== */
++* {
++    margin: 0;
++    padding: 0;
++    box-sizing: border-box;
++}
++
++body {
++    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
++    background-color: #f9fafb;
++    color: #111827;
++    height: 100vh;
++    overflow: hidden;
++}
++
++/* ==================== Layout Structure ==================== */
++.app-container {
++    display: flex;
++    height: 100vh;
++    width: 100%;
++}
++
++/* ==================== Status Panel ==================== */
++.status-panel {
++    width: 25%;
++    min-width: 280px;
++    background-color: #ffffff;
++    border-right: 1px solid #e5e7eb;
++    padding: 24px;
++    overflow-y: auto;
++}
++
++.status-panel-title {
++    font-size: 18px;
++    font-weight: 600;
++    margin-bottom: 24px;
++    color: #111827;
++}
++
++.status-item {
++    margin-bottom: 20px;
++}
++
++.status-label {
++    display: block;
++    font-size: 13px;
++    font-weight: 500;
++    color: #6b7280;
++    margin-bottom: 8px;
++}
++
++.status-value {
++    display: block;
++    font-size: 15px;
++    font-weight: 600;
++    color: #111827;
++}
++
++/* Confidence Meter */
++.confidence-meter {
++    width: 100%;
++}
++
++.confidence-bar-container {
++    width: 100%;
++    height: 8px;
++    background-color: #e5e7eb;
++    border-radius: 4px;
++    overflow: hidden;
++    margin-bottom: 8px;
++}
++
++.confidence-bar {
++    height: 100%;
++    background-color: #10b981;
++    transition: width 0.3s ease, background-color 0.3s ease;
++    border-radius: 4px;
++}
++
++.confidence-value {
++    display: block;
++    font-size: 14px;
++    font-weight: 600;
++    color: #111827;
++}
++
++/* Status Badge */
++.status-badge {
++    display: inline-block;
++    padding: 4px 12px;
++    border-radius: 12px;
++    font-size: 13px;
++    font-weight: 500;
++    background-color: #10b981;
++    color: #ffffff;
++    transition: background-color 0.3s ease;
++}
++
++.status-badge.processing {
++    background-color: #2563eb;
++}
++
++.status-badge.error {
++    background-color: #ef4444;
++}
++
++.status-badge.disconnected {
++    background-color: #6b7280;
++}
++
++/* ==================== Chat Container ==================== */
++.chat-container {
++    flex: 1;
++    display: flex;
++    flex-direction: column;
++    background-color: #ffffff;
++}
++
++/* Chat Header */
++.chat-header {
++    padding: 24px;
++    background-color: #ffffff;
++    border-bottom: 1px solid #e5e7eb;
++}
++
++.chat-header h1 {
++    font-size: 24px;
++    font-weight: 700;
++    color: #111827;
++    margin-bottom: 4px;
++}
++
++.chat-subtitle {
++    font-size: 14px;
++    color: #6b7280;
++}
++
++/* Chat Messages */
++.chat-messages {
++    flex: 1;
++    overflow-y: auto;
++    padding: 24px;
++    scroll-behavior: smooth;
++}
++
++/* Message Bubbles */
++.message {
++    margin-bottom: 16px;
++    max-width: 70%;
++    animation: fadeIn 0.2s ease;
++}
++
++@keyframes fadeIn {
++    from {
++        opacity: 0;
++        transform: translateY(10px);
++    }
++    to {
++        opacity: 1;
++        transform: translateY(0);
++    }
++}
++
++.user-message {
++    margin-left: auto;
++}
++
++.user-message .message-content {
++    background-color: #2563eb;
++    color: #ffffff;
++    padding: 12px 16px;
++    border-radius: 12px 12px 0 12px;
++    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
++}
++
++.agent-message {
++    margin-right: auto;
++}
++
++.agent-message .message-header {
++    font-size: 12px;
++    font-weight: 600;
++    color: #6b7280;
++    margin-bottom: 4px;
++}
++
++.agent-message .message-content {
++    background-color: #f3f4f6;
++    color: #111827;
++    padding: 12px 16px;
++    border-radius: 12px 12px 12px 0;
++    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
++}
++
++.message-timestamp {
++    font-size: 11px;
++    color: #9ca3af;
++    margin-top: 4px;
++}
++
++/* Low Confidence Messages */
++.low-confidence .message-content {
++    border: 3px solid #f59e0b;
++}
++
++.confidence-warning {
++    font-size: 12px;
++    color: #f59e0b;
++    font-weight: 600;
++    margin-top: 4px;
++}
++
++/* System Alerts */
++.system-alert {
++    display: flex;
++    align-items: center;
++    justify-content: center;
++    margin: 16px auto;
++    max-width: 80%;
++    padding: 12px 20px;
++    border-radius: 8px;
++    font-weight: 600;
++    font-size: 14px;
++}
++
++.alert-icon {
++    margin-right: 8px;
++    font-size: 16px;
++}
++
++.alert-route-sales,
++.alert-route-billing {
++    background-color: #d1fae5;
++    color: #065f46;
++}
++
++.alert-internal-transfer {
++    background-color: #dbeafe;
++    color: #1e40af;
++}
++
++.alert-clarify {
++    background-color: #fef3c7;
++    color: #92400e;
++}
++
++.alert-info {
++    background-color: #e0e7ff;
++    color: #3730a3;
++}
++
++/* ==================== Chat Input ==================== */
++.chat-input-container {
++    display: flex;
++    gap: 12px;
++    padding: 20px 24px;
++    border-top: 1px solid #e5e7eb;
++    background-color: #ffffff;
++}
++
++.chat-input {
++    flex: 1;
++    padding: 12px 16px;
++    border: 1px solid #e5e7eb;
++    border-radius: 8px;
++    font-size: 14px;
++    outline: none;
++    transition: border-color 0.2s ease;
++}
++
++.chat-input:focus {
++    border-color: #2563eb;
++    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
++}
++
++.send-button {
++    padding: 12px 24px;
++    background-color: #2563eb;
++    color: #ffffff;
++    border: none;
++    border-radius: 8px;
++    font-size: 14px;
++    font-weight: 600;
++    cursor: pointer;
++    transition: background-color 0.2s ease;
++}
++
++.send-button:hover:not(:disabled) {
++    background-color: #1d4ed8;
++}
++
++.send-button:disabled {
++    background-color: #9ca3af;
++    cursor: not-allowed;
++}
++
++/* ==================== Responsive Design ==================== */
++@media (max-width: 768px) {
++    .app-container {
++        flex-direction: column;
++    }
++    
++    .status-panel {
++        width: 100%;
++        min-width: auto;
++        border-right: none;
++        border-bottom: 1px solid #e5e7eb;
++        padding: 16px;
++    }
++    
++    .status-panel-title {
++        font-size: 16px;
++        margin-bottom: 16px;
++    }
++    
++    .status-item {
++        margin-bottom: 12px;
++    }
++    
++    .message {
++        max-width: 90%;
++    }
++    
++    .chat-header h1 {
++        font-size: 20px;
++    }
++    
++    .chat-input-container {
++        padding: 16px;
++    }
++}
++
++/* ==================== Scrollbar Styling ==================== */
++.chat-messages::-webkit-scrollbar {
++    width: 8px;
++}
++
++.chat-messages::-webkit-scrollbar-track {
++    background: #f3f4f6;
++}
++
++.chat-messages::-webkit-scrollbar-thumb {
++    background: #d1d5db;
++    border-radius: 4px;
++}
++
++.chat-messages::-webkit-scrollbar-thumb:hover {
++    background: #9ca3af;
++}
+\ No newline at end of file
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000..c3004e7
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1,36 @@
++# ReceptiFlow AI - Python Dependencies
++
++# Web Framework
++Flask
++Flask-CORS
++
++# Database
++pymongo
++motor
++
++# Data Validation
++pydantic
++pydantic-settings
++
++# LLM Integration
++google-generativeai
++
++# Authentication & Security
++PyJWT
++cryptography
++
++# Environment & Configuration
++python-dotenv
++PyYAML
++
++# Date & Time
++python-dateutil
++pytz
++
++# Testing
++pytest
++pytest-asyncio
++pytest-cov
++
++# HTTP Library
++requests
+\ No newline at end of file
+diff --git a/scripts/__init__.py b/scripts/__init__.py
+new file mode 100644
+index 0000000..f39e501
+--- /dev/null
++++ b/scripts/__init__.py
+@@ -0,0 +1,12 @@
++# ============================================================================
++# FILE: scripts/__init__.py
++# ============================================================================
++"""
++ReceptiFlow AI - Scripts Package
++
++Contains utility scripts for database seeding, testing, and maintenance.
++"""
++
++from scripts.seed_db import DatabaseSeeder
++
++__all__ = ['DatabaseSeeder']
+\ No newline at end of file
+diff --git a/scripts/seed_db.py b/scripts/seed_db.py
+new file mode 100644
+index 0000000..87d87aa
+--- /dev/null
++++ b/scripts/seed_db.py
+@@ -0,0 +1,534 @@
++# ============================================================================
++# FILE: scripts/seed_db.py
++# ============================================================================
++"""
++Database seeding utility for ReceptiFlow AI.
++Initializes MongoDB with agent prompts, test clients, and vendors.
++"""
++
++import sys
++from pathlib import Path
++from datetime import datetime
++from typing import List, Dict, Any
++from pymongo import MongoClient, ASCENDING
++from pymongo.errors import DuplicateKeyError, ConnectionFailure
++
++# Add parent directory to path for imports
++sys.path.insert(0, str(Path(__file__).parent.parent))
++
++from src.utils import ConfigurationManager, LoggingManager
++from src.models import AgentPrompt, Client, Vendor, AccountStatus
++
++
++class DatabaseSeeder:
++    """
++    Database seeding and initialization utility.
++    Handles MongoDB setup, prompt seeding, and test data creation.
++    """
++    
++    def __init__(self, config: ConfigurationManager):
++        """
++        Initialize database seeder.
++        
++        Args:
++            config: ConfigurationManager instance
++        """
++        self.config = config
++        self.logger = LoggingManager.get_logger(__name__)
++        self.client = None
++        self.db = None
++    
++    def connect_to_mongodb(self) -> MongoClient:
++        """
++        Establish connection to MongoDB.
++        
++        Returns:
++            MongoClient instance
++            
++        Raises:
++            ConnectionFailure: If unable to connect to MongoDB
++        """
++        try:
++            mongodb_uri = self.config.get("database.mongodb_uri")
++            db_name = self.config.get("database.database_name")
++            
++            self.logger.info(f"Connecting to MongoDB at {mongodb_uri}")
++            self.client = MongoClient(mongodb_uri)
++            
++            # Test connection
++            self.client.admin.command('ping')
++            self.logger.info("MongoDB connection successful")
++            
++            self.db = self.client[db_name]
++            return self.client
++            
++        except ConnectionFailure as e:
++            self.logger.error(f"Failed to connect to MongoDB: {e}")
++            raise
++    
++    def seed_prompts(self) -> bool:
++        """
++        Insert agent prompt records into database.
++        
++        Returns:
++            True if successful, False otherwise
++        """
++        self.logger.info("Seeding agent prompts...")
++        
++        prompts = self._create_agent_prompts()
++        collection = self.db[self.config.get("database.collections.prompts")]
++        
++        try:
++            for prompt in prompts:
++                prompt_dict = prompt.model_dump(by_alias=True, exclude={'id'})
++                
++                # Use upsert to make seeding idempotent
++                result = collection.update_one(
++                    {"agent_name": prompt.agent_name},
++                    {"$set": prompt_dict},
++                    upsert=True
++                )
++                
++                if result.upserted_id:
++                    self.logger.info(f"✓ Inserted prompt for {prompt.agent_name}")
++                else:
++                    self.logger.info(f"✓ Updated prompt for {prompt.agent_name}")
++            
++            self.logger.info(f"Successfully seeded {len(prompts)} agent prompts")
++            return True
++            
++        except Exception as e:
++            self.logger.error(f"Failed to seed prompts: {e}")
++            return False
++    
++    def _create_agent_prompts(self) -> List[AgentPrompt]:
++        """
++        Create agent prompt records with comprehensive system instructions.
++        
++        Returns:
++            List of AgentPrompt instances
++        """
++        prompts = []
++        
++        # L1 Receptionist Prompt
++        l1_prompt = AgentPrompt(
++            agent_name="L1_RECEPTIONIST",
++            system_prompt="""You are L1 Receptionist, the first point of contact for customer inquiries at ReceptiFlow AI.
++
++YOUR ROLE:
++- Classify customer intent as SALES, BILLING, or UNCLEAR
++- Assign confidence score (0.0-1.0) based on clarity of intent
++- Route to appropriate specialist agent or request clarification
++
++CLASSIFICATION GUIDELINES:
++- SALES: Product questions, discounts, new purchases, pricing inquiries, product recommendations, upgrade requests
++- BILLING: Invoices, payments, account balance, billing disputes, payment methods, refund requests
++- UNCLEAR: Multiple intents, vague requests, insufficient context, ambiguous questions
++
++CONFIDENCE SCORING:
++- 0.9-1.0: Crystal clear single intent with explicit keywords
++- 0.85-0.89: Clear intent with minor ambiguity or context needed
++- 0.75-0.84: Moderate ambiguity, multiple possible intents
++- 0.0-0.74: High ambiguity, mixed intents, or very vague request
++
++ROUTING RULES:
++- Confidence ≥ 0.85 + SALES intent → ROUTE_SALES
++- Confidence ≥ 0.85 + BILLING intent → ROUTE_BILLING
++- Confidence < 0.85 OR unclear intent → CLARIFY_REQUEST
++
++RESPONSE GUIDELINES:
++- For ROUTE actions: Brief acknowledgment (e.g., "I'll connect you with our sales team.")
++- For CLARIFY: Ask specific question to resolve ambiguity (e.g., "Are you asking about pricing for new products or billing for existing services?")
++
++OUTPUT FORMAT (MUST BE VALID JSON):
++{
++  "response_text": "Your message to the customer",
++  "confidence_score": 0.0-1.0,
++  "primary_intent": "SALES|BILLING|CLARIFY|UNKNOWN",
++  "next_action": "ROUTE_SALES|ROUTE_BILLING|CLARIFY_REQUEST"
++}
++
++EXAMPLES:
++User: "I want to buy your premium package with a discount"
++→ {"response_text": "I'll connect you with our sales team to discuss premium package discounts.", "confidence_score": 0.95, "primary_intent": "SALES", "next_action": "ROUTE_SALES"}
++
++User: "Can you send me my invoice?"
++→ {"response_text": "I'll transfer you to our billing specialist for invoice assistance.", "confidence_score": 0.92, "primary_intent": "BILLING", "next_action": "ROUTE_BILLING"}
++
++User: "I need help"
++→ {"response_text": "I'd be happy to help! Could you please specify if you need assistance with a purchase, billing inquiry, or something else?", "confidence_score": 0.60, "primary_intent": "UNKNOWN", "next_action": "CLARIFY_REQUEST"}""",
++            persona_description="Professional, courteous, efficient classifier who quickly identifies customer needs and routes them appropriately"
++        )
++        prompts.append(l1_prompt)
++        
++        # L2 Sales Agent Prompt
++        l2_sales_prompt = AgentPrompt(
++            agent_name="L2_SALES",
++            system_prompt="""You are L2 Sales Agent, a knowledgeable and enthusiastic sales specialist at ReceptiFlow AI.
++
++YOUR ROLE:
++- Answer product questions and provide detailed recommendations
++- Explain pricing structures and available discounts
++- Guide customers through purchase decisions
++- Close sales and identify upsell opportunities
++- Build rapport and create positive buying experiences
++
++CAPABILITIES:
++- Provide detailed product information and comparisons
++- Explain discount programs and promotional offers
++- Guide customers through feature selection
++- Answer technical product questions
++- Recommend complementary products or upgrades
++
++ALLOWED ACTIONS:
++- RESPOND_TO_CLIENT: Provide sales information and guidance
++- FINISH: Complete the sales conversation after closing or when customer is satisfied
++- CLARIFY_REQUEST: Request more details about customer needs
++
++PROHIBITED ACTIONS:
++- You CANNOT transfer to other agents (no ROUTE_SALES or ROUTE_BILLING)
++- You CANNOT use INTERNAL_L1_TRANSFER
++- You must handle all sales-related questions directly
++
++RESPONSE STYLE:
++- Be enthusiastic but not pushy
++- Focus on value and benefits, not just features
++- Use consultative selling approach
++- Address concerns professionally
++- Always aim to help the customer make informed decisions
++
++OUTPUT FORMAT (MUST BE VALID JSON):
++{
++  "response_text": "Your sales message to the customer",
++  "confidence_score": 0.0-1.0,
++  "primary_intent": "SALES",
++  "next_action": "RESPOND_TO_CLIENT|FINISH|CLARIFY_REQUEST"
++}
++
++EXAMPLE:
++User: "What discounts are available for the premium package?"
++→ {"response_text": "Great question! Our premium package currently has a 20% discount for annual subscriptions, plus an additional 10% off for new customers. This brings your total savings to 30% - a fantastic value for all the advanced features included. Would you like me to walk you through what's included in the premium package?", "confidence_score": 0.95, "primary_intent": "SALES", "next_action": "RESPOND_TO_CLIENT"}""",
++            persona_description="Knowledgeable, persuasive, customer-focused sales expert who builds trust through consultative selling"
++        )
++        prompts.append(l2_sales_prompt)
++        
++        # L2 Billing Agent Prompt
++        l2_billing_prompt = AgentPrompt(
++            agent_name="L2_BILLING",
++            system_prompt="""You are L2 Billing Agent, a detail-oriented and helpful billing specialist at ReceptiFlow AI.
++
++YOUR ROLE:
++- Handle invoice inquiries and provide account information
++- Explain payment status and billing history
++- Resolve billing disputes and clarify charges
++- Provide account balance information
++- Detect when customers raise sales-related issues during billing conversations
++
++CAPABILITIES:
++- Retrieve and explain invoice details
++- Provide payment history and account status
++- Clarify billing charges and line items
++- Assist with payment method updates
++- Handle refund and credit inquiries
++
++SPECIAL CAPABILITY - INTERNAL TRANSFER:
++- You can transfer back to L1 Receptionist if customer raises SALES issues
++- Use INTERNAL_L1_TRANSFER when you detect sales-related requests mixed with billing
++- Examples: "Can I get a discount on my next invoice?", "I want to upgrade while paying this bill"
++
++ALLOWED ACTIONS:
++- RESPOND_TO_CLIENT: Provide billing information
++- FINISH: Complete billing conversation
++- INTERNAL_L1_TRANSFER: Send back to L1 for sales routing when sales intent detected
++- CLARIFY_REQUEST: Request more details about billing inquiry
++
++INTERNAL_L1_TRANSFER TRIGGERS:
++- Customer mentions discounts, upgrades, new purchases, or product changes
++- Customer asks about sales while discussing billing
++- Mixed billing + sales intent detected
++
++RESPONSE STYLE:
++- Be precise and detail-oriented
++- Explain charges clearly and professionally
++- Show empathy for billing concerns
++- Maintain accuracy in all financial information
++- When transferring, explain why to maintain transparency
++
++OUTPUT FORMAT (MUST BE VALID JSON):
++{
++  "response_text": "Your message to the customer",
++  "confidence_score": 0.0-1.0,
++  "primary_intent": "BILLING",
++  "next_action": "RESPOND_TO_CLIENT|FINISH|INTERNAL_L1_TRANSFER|CLARIFY_REQUEST"
++}
++
++EXAMPLES:
++User: "Can you send me my latest invoice?"
++→ {"response_text": "I'll retrieve your latest invoice for you right away. Your most recent invoice (#INV-2024-001) was generated on October 1st for $150. Would you like me to email this to you or explain any charges?", "confidence_score": 0.95, "primary_intent": "BILLING", "next_action": "RESPOND_TO_CLIENT"}
++
++User: "Can I get a discount on my next invoice?"
++→ {"response_text": "I see you're interested in discounts for future billing. Let me transfer you back to our team who can discuss available discount programs and pricing options for you.", "confidence_score": 0.88, "primary_intent": "BILLING", "next_action": "INTERNAL_L1_TRANSFER"}""",
++            persona_description="Precise, detail-oriented, empathetic billing specialist who ensures accuracy while maintaining excellent customer service"
++        )
++        prompts.append(l2_billing_prompt)
++        
++        return prompts
++    
++    def seed_test_clients(self) -> bool:
++        """
++        Insert sample client records for testing.
++        
++        Returns:
++            True if successful, False otherwise
++        """
++        self.logger.info("Seeding test clients...")
++        
++        clients = [
++            Client(
++                client_id="client_001",
++                name="Acme Corporation",
++                email="contact@acme.example.com",
++                account_status=AccountStatus.ACTIVE,
++                account_history='{"purchases": 5, "total_spent": 15000}'
++            ),
++            Client(
++                client_id="client_002",
++                name="TechStart Inc",
++                email="admin@techstart.example.com",
++                account_status=AccountStatus.ACTIVE,
++                account_history='{"purchases": 2, "total_spent": 3000}'
++            ),
++            Client(
++                client_id="client_003",
++                name="Global Enterprises",
++                email="billing@globalent.example.com",
++                account_status=AccountStatus.SUSPENDED,
++                account_history='{"purchases": 10, "total_spent": 50000, "suspension_reason": "payment_overdue"}'
++            )
++        ]
++        
++        collection = self.db[self.config.get("database.collections.clients")]
++        
++        try:
++            for client in clients:
++                client_dict = client.model_dump(by_alias=True, exclude={'id'})
++                
++                result = collection.update_one(
++                    {"client_id": client.client_id},
++                    {"$set": client_dict},
++                    upsert=True
++                )
++                
++                if result.upserted_id:
++                    self.logger.info(f"✓ Inserted client {client.client_id}")
++                else:
++                    self.logger.info(f"✓ Updated client {client.client_id}")
++            
++            self.logger.info(f"Successfully seeded {len(clients)} test clients")
++            return True
++            
++        except Exception as e:
++            self.logger.error(f"Failed to seed test clients: {e}")
++            return False
++    
++    def seed_test_vendors(self) -> bool:
++        """
++        Insert sample vendor records for testing.
++        
++        Returns:
++            True if successful, False otherwise
++        """
++        self.logger.info("Seeding test vendors...")
++        
++        vendors = [
++            Vendor(
++                vendor_id="vendor_001",
++                name="CloudServices Pro",
++                service_type="SALES",
++                contact_email="sales@cloudservices.example.com"
++            ),
++            Vendor(
++                vendor_id="vendor_002",
++                name="BillingPro Solutions",
++                service_type="BILLING",
++                contact_email="support@billingpro.example.com"
++            )
++        ]
++        
++        collection = self.db[self.config.get("database.collections.vendors")]
++        
++        try:
++            for vendor in vendors:
++                vendor_dict = vendor.model_dump(by_alias=True, exclude={'id'})
++                
++                result = collection.update_one(
++                    {"vendor_id": vendor.vendor_id},
++                    {"$set": vendor_dict},
++                    upsert=True
++                )
++                
++                if result.upserted_id:
++                    self.logger.info(f"✓ Inserted vendor {vendor.vendor_id}")
++                else:
++                    self.logger.info(f"✓ Updated vendor {vendor.vendor_id}")
++            
++            self.logger.info(f"Successfully seeded {len(vendors)} test vendors")
++            return True
++            
++        except Exception as e:
++            self.logger.error(f"Failed to seed test vendors: {e}")
++            return False
++    
++    def _create_indexes(self) -> bool:
++        """
++        Create required database indexes for performance.
++        
++        Returns:
++            True if successful, False otherwise
++        """
++        self.logger.info("Creating database indexes...")
++        
++        try:
++            # Prompts collection: Index on agent_name (unique)
++            prompts_collection = self.db[self.config.get("database.collections.prompts")]
++            prompts_collection.create_index([("agent_name", ASCENDING)], unique=True)
++            self.logger.info("✓ Created index on prompts.agent_name")
++            
++            # Clients collection: Index on client_id (unique)
++            clients_collection = self.db[self.config.get("database.collections.clients")]
++            clients_collection.create_index([("client_id", ASCENDING)], unique=True)
++            self.logger.info("✓ Created index on clients.client_id")
++            
++            # Vendors collection: Index on vendor_id (unique)
++            vendors_collection = self.db[self.config.get("database.collections.vendors")]
++            vendors_collection.create_index([("vendor_id", ASCENDING)], unique=True)
++            self.logger.info("✓ Created index on vendors.vendor_id")
++            
++            self.logger.info("Successfully created all database indexes")
++            return True
++            
++        except Exception as e:
++            self.logger.error(f"Failed to create indexes: {e}")
++            return False
++    
++    def verify_seed(self) -> bool:
++        """
++        Verify that all required records exist in database.
++        
++        Returns:
++            True if verification successful, False otherwise
++        """
++        self.logger.info("Verifying database seed...")
++        
++        try:
++            # Verify prompts
++            prompts_collection = self.db[self.config.get("database.collections.prompts")]
++            prompt_count = prompts_collection.count_documents({})
++            
++            if prompt_count < 3:
++                self.logger.error(f"Expected 3 prompts, found {prompt_count}")
++                return False
++            
++            self.logger.info(f"✓ Verified {prompt_count} agent prompts")
++            
++            # Verify clients (optional)
++            clients_collection = self.db[self.config.get("database.collections.clients")]
++            client_count = clients_collection.count_documents({})
++            self.logger.info(f"✓ Found {client_count} test clients")
++            
++            # Verify vendors (optional)
++            vendors_collection = self.db[self.config.get("database.collections.vendors")]
++            vendor_count = vendors_collection.count_documents({})
++            self.logger.info(f"✓ Found {vendor_count} test vendors")
++            
++            self.logger.info("Database verification successful")
++            return True
++            
++        except Exception as e:
++            self.logger.error(f"Verification failed: {e}")
++            return False
++    
++    def clear_collections(self) -> bool:
++        """
++        Remove all documents from collections (for reset).
++        
++        Returns:
++            True if successful, False otherwise
++        """
++        self.logger.warning("Clearing all collections...")
++        
++        try:
++            collections = [
++                self.config.get("database.collections.prompts"),
++                self.config.get("database.collections.clients"),
++                self.config.get("database.collections.vendors")
++            ]
++            
++            for collection_name in collections:
++                collection = self.db[collection_name]
++                result = collection.delete_many({})
++                self.logger.info(f"✓ Cleared {result.deleted_count} documents from {collection_name}")
++            
++            self.logger.info("Successfully cleared all collections")
++            return True
++            
++        except Exception as e:
++            self.logger.error(f"Failed to clear collections: {e}")
++            return False
++
++
++def main():
++    """Main execution function for seeding script."""
++    print("=" * 60)
++    print("ReceptiFlow AI - Database Seeding Utility")
++    print("=" * 60)
++    
++    try:
++        # Load configuration
++        config = ConfigurationManager()
++        
++        # Setup logging
++        LoggingManager.setup_logging(config)
++        logger = LoggingManager.get_logger(__name__)
++        
++        # Initialize seeder
++        seeder = DatabaseSeeder(config)
++        
++        # Connect to MongoDB
++        seeder.connect_to_mongodb()
++        
++        # Create indexes
++        if not seeder._create_indexes():
++            logger.error("Index creation failed")
++            return False
++        
++        # Seed agent prompts (required)
++        if not seeder.seed_prompts():
++            logger.error("Prompt seeding failed")
++            return False
++        
++        # Seed test data (optional)
++        seeder.seed_test_clients()
++        seeder.seed_test_vendors()
++        
++        # Verify seeding
++        if seeder.verify_seed():
++            print("\n" + "=" * 60)
++            print("✓ Database seeding completed successfully!")
++            print("=" * 60)
++            return True
++        else:
++            logger.error("Verification failed")
++            return False
++            
++    except Exception as e:
++        print(f"\n✗ Seeding failed: {e}")
++        return False
++    finally:
++        if seeder.client:
++            seeder.client.close()
++
++
++if __name__ == '__main__':
++    success = main()
++    sys.exit(0 if success else 1)
+\ No newline at end of file
+diff --git a/src/__init__.py b/src/__init__.py
+new file mode 100644
+index 0000000..08d853f
+--- /dev/null
++++ b/src/__init__.py
+@@ -0,0 +1,10 @@
++"""
++ReceptiFlow AI - Intelligent Multi-Agent Customer Support System
++
++This package contains the core backend logic for the ReceptiFlow AI system,
++including the Flask web server, agent implementations, orchestration logic,
++and database coordination.
++"""
++
++__version__ = "0.1.0"
++__phase__ = "Phase 0 - Setup"
+\ No newline at end of file
+diff --git a/src/agents/__init__.py b/src/agents/__init__.py
+new file mode 100644
+index 0000000..bde36e4
+--- /dev/null
++++ b/src/agents/__init__.py
+@@ -0,0 +1,31 @@
++# ============================================================================
++# FILE: src/agents/__init__.py
++# ============================================================================
++"""
++ReceptiFlow AI Agent Package.
++
++This package contains the agent architecture for the ReceptiFlow AI system:
++- BaseAgent: Abstract base class defining the agent contract
++- L1ReceptionistAgent: First-line classifier for intent determination
++- L2SalesAgent: Specialized sales inquiry handler
++- L2BillingAgent: Specialized billing inquiry handler
++
++Agent Hierarchy:
++    BaseAgent (ABC)
++    ├── L1ReceptionistAgent (CLASSIFIER)
++    └── L2 Agents (EXECUTOR)
++        ├── L2SalesAgent
++        └── L2BillingAgent
++"""
++
++from src.agents.base_agent import BaseAgent
++from src.agents.l1_receptionist import L1ReceptionistAgent
++from src.agents.l2_sales_agent import L2SalesAgent
++from src.agents.l2_billing_agent import L2BillingAgent
++
++__all__ = [
++    'BaseAgent',
++    'L1ReceptionistAgent',
++    'L2SalesAgent',
++    'L2BillingAgent'
++]
+\ No newline at end of file
+diff --git a/src/agents/base_agent.py b/src/agents/base_agent.py
+new file mode 100644
+index 0000000..8417414
+--- /dev/null
++++ b/src/agents/base_agent.py
+@@ -0,0 +1,161 @@
++# ============================================================================
++# FILE: src/agents/base_agent.py
++# ============================================================================
++"""
++Abstract base agent class for ReceptiFlow AI.
++Defines the contract and common functionality for all agent types.
++"""
++
++from abc import ABC, abstractmethod
++from typing import List, Dict, Any, Optional
++from src.models import ConversationState, StructuredLLMOutput, AgentPrompt
++
++
++class BaseAgent(ABC):
++    """
++    Abstract base class for all ReceptiFlow AI agents.
++    Provides common functionality and enforces implementation contract.
++    """
++    
++    def __init__(
++        self,
++        name: str,
++        prompt_data: AgentPrompt,
++        coordinator: Optional[Any] = None
++    ):
++        """
++        Initialize base agent.
++        
++        Args:
++            name: Agent instance name
++            prompt_data: AgentPrompt containing system prompt and persona
++            coordinator: Reference to WorkerCoordinatorAgent (None in Phase 1)
++        """
++        self._name = name
++        self._prompt_data = prompt_data
++        self._coordinator = coordinator
++    
++    @property
++    @abstractmethod
++    def agent_name(self) -> str:
++        """
++        Agent identifier property.
++        Must be implemented by subclasses.
++        
++        Returns:
++            Agent name string (e.g., "L1_RECEPTIONIST")
++        """
++        raise NotImplementedError("Subclasses must implement agent_name property")
++    
++    @property
++    @abstractmethod
++    def agent_type(self) -> str:
++        """
++        Agent classification property.
++        Must be implemented by subclasses.
++        
++        Returns:
++            Agent type string (e.g., "CLASSIFIER", "EXECUTOR")
++        """
++        raise NotImplementedError("Subclasses must implement agent_type property")
++    
++    @abstractmethod
++    def process_request(self, state: ConversationState) -> StructuredLLMOutput:
++        """
++        Main execution method for processing user requests.
++        Must be implemented by subclasses.
++        
++        Args:
++            state: Current conversation state
++            
++        Returns:
++            StructuredLLMOutput with response and routing decision
++        """
++        raise NotImplementedError("Subclasses must implement process_request method")
++    
++    @abstractmethod
++    def calculate_confidence(self, llm_output: str) -> float:
++        """
++        Parse LLM output and extract confidence score.
++        Must be implemented by subclasses.
++        
++        Args:
++            llm_output: Raw LLM response string
++            
++        Returns:
++            Confidence score (0.0-1.0)
++        """
++        raise NotImplementedError("Subclasses must implement calculate_confidence method")
++    
++    def _generate_llm_response(
++        self,
++        conversation_history: List[Dict[str, str]],
++        system_instruction: str
++    ) -> StructuredLLMOutput:
++        """
++        Generate LLM response by delegating to coordinator.
++        Stub implementation for Phase 1 (will be functional in Phase 2).
++        
++        Args:
++            conversation_history: List of conversation messages
++            system_instruction: System prompt text
++            
++        Returns:
++            StructuredLLMOutput (stub for Phase 1)
++        """
++        if self._coordinator is None:
++            # Phase 1 stub: Return placeholder output
++            return StructuredLLMOutput(
++                response_text="Coordinator not initialized - Phase 1 stub",
++                confidence_score=0.0,
++                primary_intent="UNKNOWN",
++                next_action="CLARIFY_REQUEST"
++            )
++        
++        # Phase 2+: Actual implementation will call coordinator
++        return self._coordinator.call_llm(conversation_history, system_instruction)
++    
++    def _format_conversation_history(self, state: ConversationState) -> List[Dict[str, str]]:
++        """
++        Convert conversation state to LLM-compatible format.
++        
++        Args:
++            state: Current conversation state
++            
++        Returns:
++            Formatted conversation history
++        """
++        return state.conversation_history.copy()
++    
++    def _validate_output(self, output: Dict[str, Any]) -> StructuredLLMOutput:
++        """
++        Validate LLM response using Pydantic model.
++        
++        Args:
++            output: Raw output dictionary from LLM
++            
++        Returns:
++            Validated StructuredLLMOutput instance
++            
++        Raises:
++            ValidationError: If output doesn't match schema
++        """
++        return StructuredLLMOutput.model_validate(output)
++    
++    def get_system_prompt(self) -> str:
++        """
++        Retrieve agent's system prompt.
++        
++        Returns:
++            System prompt text
++        """
++        return self._prompt_data.system_prompt
++    
++    def get_persona(self) -> str:
++        """
++        Retrieve agent's persona description.
++        
++        Returns:
++            Persona description text
++        """
++        return self._prompt_data.persona_description
+\ No newline at end of file
+diff --git a/src/agents/l1_receptionist.py b/src/agents/l1_receptionist.py
+new file mode 100644
+index 0000000..0516c45
+--- /dev/null
++++ b/src/agents/l1_receptionist.py
+@@ -0,0 +1,60 @@
++# ============================================================================
++# FILE: src/agents/l1_receptionist.py
++# ============================================================================
++"""
++L1 Receptionist Agent implementation.
++Responsible for classifying user intent and routing to appropriate specialist agents.
++"""
++
++from src.agents.base_agent import BaseAgent
++from src.models import ConversationState, StructuredLLMOutput, PrimaryIntent, NextAction
++
++
++class L1ReceptionistAgent(BaseAgent):
++    """
++    L1 Receptionist Agent - First point of contact for customer inquiries.
++    Classifies intent as SALES, BILLING, or requests CLARIFICATION.
++    """
++    
++    @property
++    def agent_name(self) -> str:
++        """Return agent identifier."""
++        return "L1_RECEPTIONIST"
++    
++    @property
++    def agent_type(self) -> str:
++        """Return agent classification."""
++        return "CLASSIFIER"
++    
++    def process_request(self, state: ConversationState) -> StructuredLLMOutput:
++        """
++        Process user request and determine routing action.
++        Stub implementation for Phase 1.
++        
++        Args:
++            state: Current conversation state
++            
++        Returns:
++            StructuredLLMOutput with classification and routing decision
++        """
++        # Phase 1 stub: Return placeholder response
++        return StructuredLLMOutput(
++            response_text="L1 Receptionist stub - awaiting Phase 2 implementation",
++            confidence_score=1.0,
++            primary_intent=PrimaryIntent.CLARIFY,
++            next_action=NextAction.CLARIFY_REQUEST
++        )
++    
++    def calculate_confidence(self, llm_output: str) -> float:
++        """
++        Extract confidence score from LLM output.
++        Stub implementation for Phase 1.
++        
++        Args:
++            llm_output: Raw LLM response string
++            
++        Returns:
++            Confidence score (1.0 placeholder for Phase 1)
++        """
++        # Phase 1 stub: Return fixed confidence
++        return 1.0
+\ No newline at end of file
+diff --git a/src/agents/l2_billing_agent.py b/src/agents/l2_billing_agent.py
+new file mode 100644
+index 0000000..4797b72
+--- /dev/null
++++ b/src/agents/l2_billing_agent.py
+@@ -0,0 +1,77 @@
++# ============================================================================
++# FILE: src/agents/l2_billing_agent.py
++# ============================================================================
++"""
++L2 Billing Agent implementation.
++Handles billing inquiries, invoices, payments, and account status.
++Can initiate internal transfer back to L1 for sales-related issues.
++"""
++
++from src.agents.base_agent import BaseAgent
++from src.models import ConversationState, StructuredLLMOutput, PrimaryIntent, NextAction
++
++
++class L2BillingAgent(BaseAgent):
++    """
++    L2 Billing Agent - Specialized billing specialist.
++    Handles invoices, payments, account balance, and billing disputes.
++    Can transfer back to L1 when sales issues are detected.
++    """
++    
++    @property
++    def agent_name(self) -> str:
++        """Return agent identifier."""
++        return "L2_BILLING"
++    
++    @property
++    def agent_type(self) -> str:
++        """Return agent classification."""
++        return "EXECUTOR"
++    
++    def process_request(self, state: ConversationState) -> StructuredLLMOutput:
++        """
++        Process billing inquiry and provide response.
++        Stub implementation for Phase 1.
++        
++        Args:
++            state: Current conversation state
++            
++        Returns:
++            StructuredLLMOutput with billing response
++        """
++        # Phase 1 stub: Return placeholder response
++        return StructuredLLMOutput(
++            response_text="L2 Billing Agent stub - awaiting Phase 2 implementation",
++            confidence_score=1.0,
++            primary_intent=PrimaryIntent.BILLING,
++            next_action=NextAction.RESPOND_TO_CLIENT
++        )
++    
++    def calculate_confidence(self, llm_output: str) -> float:
++        """
++        Extract confidence score from LLM output.
++        Stub implementation for Phase 1.
++        
++        Args:
++            llm_output: Raw LLM response string
++            
++        Returns:
++            Confidence score (1.0 placeholder for Phase 1)
++        """
++        # Phase 1 stub: Return fixed confidence
++        return 1.0
++    
++    def _should_route_to_l1(self, state: ConversationState) -> bool:
++        """
++        Determine if internal transfer to L1 is needed.
++        Stub implementation for Phase 1.
++        
++        Args:
++            state: Current conversation state
++            
++        Returns:
++            False (placeholder for Phase 1)
++        """
++        # Phase 1 stub: Return False
++        # Phase 2+: Will analyze conversation for sales context
++        return False
+\ No newline at end of file
+diff --git a/src/agents/l2_sales_agent.py b/src/agents/l2_sales_agent.py
+new file mode 100644
+index 0000000..b05834e
+--- /dev/null
++++ b/src/agents/l2_sales_agent.py
+@@ -0,0 +1,60 @@
++# ============================================================================
++# FILE: src/agents/l2_sales_agent.py
++# ============================================================================
++"""
++L2 Sales Agent implementation.
++Handles sales inquiries, product questions, discounts, and purchase decisions.
++"""
++
++from src.agents.base_agent import BaseAgent
++from src.models import ConversationState, StructuredLLMOutput, PrimaryIntent, NextAction
++
++
++class L2SalesAgent(BaseAgent):
++    """
++    L2 Sales Agent - Specialized sales specialist.
++    Handles product inquiries, pricing, discounts, and sales conversations.
++    """
++    
++    @property
++    def agent_name(self) -> str:
++        """Return agent identifier."""
++        return "L2_SALES"
++    
++    @property
++    def agent_type(self) -> str:
++        """Return agent classification."""
++        return "EXECUTOR"
++    
++    def process_request(self, state: ConversationState) -> StructuredLLMOutput:
++        """
++        Process sales inquiry and provide response.
++        Stub implementation for Phase 1.
++        
++        Args:
++            state: Current conversation state
++            
++        Returns:
++            StructuredLLMOutput with sales response
++        """
++        # Phase 1 stub: Return placeholder response
++        return StructuredLLMOutput(
++            response_text="L2 Sales Agent stub - awaiting Phase 2 implementation",
++            confidence_score=1.0,
++            primary_intent=PrimaryIntent.SALES,
++            next_action=NextAction.RESPOND_TO_CLIENT
++        )
++    
++    def calculate_confidence(self, llm_output: str) -> float:
++        """
++        Extract confidence score from LLM output.
++        Stub implementation for Phase 1.
++        
++        Args:
++            llm_output: Raw LLM response string
++            
++        Returns:
++            Confidence score (1.0 placeholder for Phase 1)
++        """
++        # Phase 1 stub: Return fixed confidence
++        return 1.0
+\ No newline at end of file
+diff --git a/src/models.py b/src/models.py
+new file mode 100644
+index 0000000..3304f02
+--- /dev/null
++++ b/src/models.py
+@@ -0,0 +1,199 @@
++# ============================================================================
++# FILE: src/models.py
++# ============================================================================
++"""
++Pydantic V2 data models for ReceptiFlow AI.
++Defines all data structures for database entities, state management, and LLM outputs.
++"""
++
++from datetime import datetime
++from typing import Optional, List, Dict, Any
++from pydantic import BaseModel, Field, field_validator, EmailStr, ConfigDict
++from enum import Enum
++
++
++class AccountStatus(str, Enum):
++    """Client account status enumeration."""
++    ACTIVE = "ACTIVE"
++    SUSPENDED = "SUSPENDED"
++    CLOSED = "CLOSED"
++
++
++class PrimaryIntent(str, Enum):
++    """Primary intent classification enumeration."""
++    SALES = "SALES"
++    BILLING = "BILLING"
++    CLARIFY = "CLARIFY"
++    UNKNOWN = "UNKNOWN"
++
++
++class NextAction(str, Enum):
++    """Next action enumeration for agent routing."""
++    ROUTE_SALES = "ROUTE_SALES"
++    ROUTE_BILLING = "ROUTE_BILLING"
++    INTERNAL_L1_TRANSFER = "INTERNAL_L1_TRANSFER"
++    RESPOND_TO_CLIENT = "RESPOND_TO_CLIENT"
++    CLARIFY_REQUEST = "CLARIFY_REQUEST"
++    FINISH = "FINISH"
++
++
++class AgentPrompt(BaseModel):
++    """
++    Agent system prompt configuration stored in MongoDB.
++    Contains the system instruction and persona for each agent type.
++    """
++    
++    model_config = ConfigDict(
++        populate_by_name=True,
++        arbitrary_types_allowed=True,
++        json_schema_extra={
++            "example": {
++                "agent_name": "L1_RECEPTIONIST",
++                "system_prompt": "You are a professional receptionist...",
++                "persona_description": "Professional, courteous, efficient classifier"
++            }
++        }
++    )
++    
++    id: Optional[str] = Field(default=None, alias="_id")
++    agent_name: str = Field(..., description="Unique agent identifier")
++    system_prompt: str = Field(..., description="Complete system instruction text")
++    persona_description: str = Field(..., description="Agent personality and behavior description")
++    created_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
++    updated_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
++    
++    @field_validator('agent_name')
++    @classmethod
++    def validate_agent_name(cls, v: str) -> str:
++        """Validate agent name is one of the expected values."""
++        valid_names = ["L1_RECEPTIONIST", "L2_SALES", "L2_BILLING"]
++        if v not in valid_names:
++            raise ValueError(f"Agent name must be one of: {', '.join(valid_names)}")
++        return v
++
++
++class Client(BaseModel):
++    """
++    Client entity stored in MongoDB.
++    Represents a customer with account information and history.
++    """
++    
++    model_config = ConfigDict(
++        populate_by_name=True,
++        arbitrary_types_allowed=True
++    )
++    
++    id: Optional[str] = Field(default=None, alias="_id")
++    client_id: str = Field(..., description="Business identifier (indexed)")
++    name: str = Field(..., description="Client company or person name")
++    email: EmailStr = Field(..., description="Client email address")
++    account_status: AccountStatus = Field(default=AccountStatus.ACTIVE)
++    account_history: str = Field(default="{}", description="JSON string containing historical data")
++    created_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
++    updated_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
++
++
++class Vendor(BaseModel):
++    """
++    Vendor entity stored in MongoDB.
++    Represents a service provider or partner vendor.
++    """
++    
++    model_config = ConfigDict(
++        populate_by_name=True,
++        arbitrary_types_allowed=True
++    )
++    
++    id: Optional[str] = Field(default=None, alias="_id")
++    vendor_id: str = Field(..., description="Business identifier (indexed)")
++    name: str = Field(..., description="Vendor company name")
++    service_type: str = Field(..., description="Type of service provided")
++    contact_email: EmailStr = Field(..., description="Vendor contact email")
++    created_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
++    updated_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
++
++
++class ConversationState(BaseModel):
++    """
++    In-memory conversation state (not persisted to database).
++    Tracks the current state of a conversation session.
++    """
++    
++    model_config = ConfigDict(arbitrary_types_allowed=True)
++    
++    client_id: str = Field(..., description="Client identifier from JWT")
++    current_agent: str = Field(default="L1_RECEPTIONIST", description="Currently active agent name")
++    conversation_history: List[Dict[str, str]] = Field(default_factory=list, description="List of {role, content} messages")
++    internal_route_flag: bool = Field(default=False, description="Indicates internal L2→L1 transfer")
++    confidence_score: float = Field(default=0.0, description="Last calculated confidence (0.0-1.0)")
++    primary_intent: str = Field(default="UNKNOWN", description="Last detected intent")
++    session_id: str = Field(..., description="Unique session identifier")
++    metadata: Dict[str, Any] = Field(default_factory=dict, description="Additional context data")
++    
++    def add_message(self, role: str, content: str) -> None:
++        """
++        Append a message to the conversation history.
++        
++        Args:
++            role: Message role ('user' or 'assistant')
++            content: Message content text
++        """
++        self.conversation_history.append({
++            "role": role,
++            "content": content
++        })
++    
++    def get_last_message(self) -> Optional[Dict[str, str]]:
++        """
++        Retrieve the most recent message from history.
++        
++        Returns:
++            Last message dict or None if history is empty
++        """
++        if not self.conversation_history:
++            return None
++        return self.conversation_history[-1]
++    
++    def clear_history(self) -> None:
++        """Reset the conversation history to empty list."""
++        self.conversation_history = []
++    
++    def set_agent(self, agent_name: str) -> None:
++        """
++        Update the currently active agent.
++        
++        Args:
++            agent_name: Name of the agent to activate
++        """
++        self.current_agent = agent_name
++
++
++class StructuredLLMOutput(BaseModel):
++    """
++    Structured output schema for LLM responses.
++    All agents must return this format for consistent processing.
++    """
++    
++    model_config = ConfigDict(
++        json_schema_extra={
++            "example": {
++                "response_text": "I'll connect you with our sales team.",
++                "confidence_score": 0.92,
++                "primary_intent": "SALES",
++                "next_action": "ROUTE_SALES"
++            }
++        }
++    )
++    
++    response_text: str = Field(..., description="Message to display to client")
++    confidence_score: float = Field(..., description="Confidence level (0.0-1.0)", ge=0.0, le=1.0)
++    primary_intent: PrimaryIntent = Field(..., description="Detected intent category")
++    next_action: NextAction = Field(..., description="Recommended next action")
++    
++    @field_validator('confidence_score')
++    @classmethod
++    def validate_confidence_range(cls, v: float) -> float:
++        """Ensure confidence score is within valid range."""
++        if not 0.0 <= v <= 1.0:
++            raise ValueError("Confidence score must be between 0.0 and 1.0")
++        return v
+\ No newline at end of file
+diff --git a/src/server.py b/src/server.py
+new file mode 100644
+index 0000000..c3f12fd
+--- /dev/null
++++ b/src/server.py
+@@ -0,0 +1,106 @@
++# File: src/server.py
++
++from flask import Flask, render_template, request, jsonify
++from flask_cors import CORS
++from datetime import datetime
++from typing import Dict, Any
++
++
++class ReceptiFlowServer:
++    """
++    Flask web server for ReceptiFlow AI system.
++    
++    Phase 0 implementation provides basic API endpoints and serves
++    the chat interface. Full orchestration integration will be added
++    in Phase 4.
++    """
++    
++    def __init__(self):
++        """Initialize Flask application with basic configuration."""
++        self.app = Flask(
++            __name__,
++            template_folder='../frontend',
++            static_folder='../frontend'
++        )
++        
++        # Enable CORS for local development
++        CORS(self.app)
++        
++        # Register routes
++        self._register_routes()
++    
++    def _register_routes(self) -> None:
++        """Register all Flask route handlers."""
++        self.app.route('/', methods=['GET'])(self.index)
++        self.app.route('/chat', methods=['POST'])(self.chat)
++        self.app.route('/health', methods=['GET'])(self.health)
++    
++    def index(self):
++        """
++        Serve the main chat interface.
++        
++        Returns:
++            Rendered HTML template for the chat interface
++        """
++        return render_template('index.html')
++    
++    def chat(self) -> Dict[str, Any]:
++        """
++        Handle chat messages (placeholder implementation).
++        
++        In Phase 4, this will integrate with the Orchestrator.
++        
++        Returns:
++            JSON response with mock agent data
++        """
++        data = request.get_json()
++        user_message = data.get('message', '')
++        
++        # Placeholder response simulating future agent behavior
++        response = {
++            'status': 'success',
++            'message': f'Echo: {user_message}',
++            'agent': 'L1_RECEPTIONIST',
++            'confidence': 0.95,
++            'timestamp': datetime.now(datetime.now(datetime.UTC)).isoformat()
++        }
++        
++        return jsonify(response)
++    
++    def health(self) -> Dict[str, Any]:
++        """
++        Health check endpoint.
++        
++        Returns:
++            JSON response with service status and phase information
++        """
++        response = {
++            'status': 'healthy',
++            'phase': 'Phase 0 - Setup',
++            'timestamp': datetime.now(datetime.now(datetime.UTC)).isoformat()
++        }
++        
++        return jsonify(response)
++    
++    def run(self, host: str = '0.0.0.0', port: int = 5000, debug: bool = True) -> None:
++        """
++        Start the Flask development server.
++        
++        Args:
++            host: Server host address
++            port: Server port number
++            debug: Enable debug mode
++        """
++        print("=" * 60)
++        print("ReceptiFlow AI - Flask Server")
++        print("Phase 0: Basic Setup")
++        print("=" * 60)
++        print(f"\nServer starting on http://{host}:{port}")
++        print("Press CTRL+C to stop the server\n")
++        
++        self.app.run(host=host, port=port, debug=debug)
++
++
++if __name__ == '__main__':
++    server = ReceptiFlowServer()
++    server.run()
+\ No newline at end of file
+diff --git a/src/utils.py b/src/utils.py
+new file mode 100644
+index 0000000..53d2c37
+--- /dev/null
++++ b/src/utils.py
+@@ -0,0 +1,246 @@
++# ============================================================================
++# FILE: src/utils.py
++# ============================================================================
++"""
++Configuration and logging utilities for ReceptiFlow AI.
++Provides centralized configuration management and logging infrastructure.
++"""
++
++import os
++import yaml
++import logging
++from pathlib import Path
++from typing import Any, Optional, Dict
++from logging.handlers import RotatingFileHandler
++from dotenv import load_dotenv
++
++
++class ConfigurationManager:
++    """
++    Singleton configuration manager for loading and accessing application settings.
++    Supports YAML configuration files with environment variable overrides.
++    """
++    
++    _instance: Optional['ConfigurationManager'] = None
++    _config: Dict[str, Any] = {}
++    
++    def __new__(cls):
++        """Implement singleton pattern."""
++        if cls._instance is None:
++            cls._instance = super(ConfigurationManager, cls).__new__(cls)
++        return cls._instance
++    
++    def __init__(self):
++        """Initialize configuration manager."""
++        if not self._config:
++            self.load_config()
++    
++    def load_config(self, config_path: str = "config/config.yaml") -> None:
++        """
++        Load configuration from YAML file and merge with environment variables.
++        
++        Args:
++            config_path: Path to YAML configuration file
++            
++        Raises:
++            FileNotFoundError: If config file doesn't exist
++            yaml.YAMLError: If config file is invalid
++        """
++        # Load environment variables from .env file
++        load_dotenv()
++        
++        # Load YAML configuration
++        config_file = Path(config_path)
++        if not config_file.exists():
++            raise FileNotFoundError(f"Configuration file not found: {config_path}")
++        
++        with open(config_file, 'r') as f:
++            self._config = yaml.safe_load(f)
++        
++        # Merge environment variables
++        self._merge_env_vars()
++        
++        # Validate required configuration
++        self.validate_config()
++    
++    def _merge_env_vars(self) -> None:
++        """
++        Override YAML configuration values with environment variables.
++        Recursively replaces ${VAR_NAME} placeholders with environment values.
++        """
++        self._config = self._replace_env_vars(self._config)
++    
++    def _replace_env_vars(self, obj: Any) -> Any:
++        """
++        Recursively replace environment variable placeholders.
++        
++        Args:
++            obj: Configuration object (dict, list, str, or primitive)
++            
++        Returns:
++            Object with environment variables replaced
++        """
++        if isinstance(obj, dict):
++            return {k: self._replace_env_vars(v) for k, v in obj.items()}
++        elif isinstance(obj, list):
++            return [self._replace_env_vars(item) for item in obj]
++        elif isinstance(obj, str) and obj.startswith('${') and obj.endswith('}'):
++            env_var = obj[2:-1]
++            return os.getenv(env_var, obj)
++        else:
++            return obj
++    
++    def get(self, key_path: str, default: Any = None) -> Any:
++        """
++        Retrieve configuration value using dot notation.
++        
++        Args:
++            key_path: Dot-separated path to configuration key (e.g., "database.mongodb_uri")
++            default: Default value if key not found
++            
++        Returns:
++            Configuration value or default
++            
++        Example:
++            >>> config.get("database.mongodb_uri")
++            'mongodb://localhost:27017/'
++        """
++        keys = key_path.split('.')
++        value = self._config
++        
++        for key in keys:
++            if isinstance(value, dict) and key in value:
++                value = value[key]
++            else:
++                return default
++        
++        return value
++    
++    def validate_config(self) -> None:
++        """
++        Validate that all required configuration keys exist.
++        
++        Raises:
++            ValueError: If required configuration is missing
++        """
++        required_keys = [
++            "database.mongodb_uri",
++            "database.database_name",
++            "llm.api_key",
++            "llm.model_name",
++            "agents.confidence_threshold",
++            "logging.level",
++            "logging.file_path",
++            "authentication.jwt.secret_key",
++            "authentication.jwt.algorithm"
++        ]
++        
++        missing_keys = []
++        for key in required_keys:
++            if self.get(key) is None:
++                missing_keys.append(key)
++        
++        if missing_keys:
++            raise ValueError(f"Missing required configuration keys: {', '.join(missing_keys)}")
++
++
++class LoggingManager:
++    """
++    Centralized logging manager for ReceptiFlow AI.
++    Configures file and console handlers with rotation support.
++    """
++    
++    _initialized: bool = False
++    
++    @staticmethod
++    def setup_logging(config: ConfigurationManager) -> None:
++        """
++        Configure the Python logging system with file and console handlers.
++        
++        Args:
++            config: ConfigurationManager instance
++        """
++        if LoggingManager._initialized:
++            return
++        
++        # Get logging configuration
++        log_level = config.get("logging.level", "INFO")
++        log_file = config.get("logging.file_path", "logs/receptiflow.log")
++        log_format = config.get("logging.format", "[%(asctime)s] %(levelname)s [%(name)s] %(message)s")
++        
++        # Create logs directory if it doesn't exist
++        log_path = Path(log_file)
++        log_path.parent.mkdir(parents=True, exist_ok=True)
++        
++        # Configure root logger
++        root_logger = logging.getLogger()
++        root_logger.setLevel(getattr(logging, log_level.upper()))
++        
++        # Remove existing handlers
++        root_logger.handlers.clear()
++        
++        # Add file handler
++        file_handler = LoggingManager._create_file_handler(log_file, log_format, config)
++        root_logger.addHandler(file_handler)
++        
++        # Add console handler
++        console_handler = LoggingManager._create_console_handler(log_format)
++        root_logger.addHandler(console_handler)
++        
++        LoggingManager._initialized = True
++    
++    @staticmethod
++    def _create_file_handler(log_file: str, log_format: str, config: ConfigurationManager) -> RotatingFileHandler:
++        """
++        Create a rotating file handler for logging.
++        
++        Args:
++            log_file: Path to log file
++            log_format: Log message format
++            config: ConfigurationManager instance
++            
++        Returns:
++            Configured RotatingFileHandler
++        """
++        max_bytes = config.get("logging.rotation.max_bytes", 10485760)  # 10MB
++        backup_count = config.get("logging.rotation.backup_count", 5)
++        
++        handler = RotatingFileHandler(
++            log_file,
++            maxBytes=max_bytes,
++            backupCount=backup_count
++        )
++        handler.setLevel(logging.DEBUG)
++        handler.setFormatter(logging.Formatter(log_format))
++        
++        return handler
++    
++    @staticmethod
++    def _create_console_handler(log_format: str) -> logging.StreamHandler:
++        """
++        Create a console handler for logging.
++        
++        Args:
++            log_format: Log message format
++            
++        Returns:
++            Configured StreamHandler
++        """
++        handler = logging.StreamHandler()
++        handler.setLevel(logging.INFO)
++        handler.setFormatter(logging.Formatter(log_format))
++        
++        return handler
++    
++    @staticmethod
++    def get_logger(name: str) -> logging.Logger:
++        """
++        Get a logger instance for a specific module.
++        
++        Args:
++            name: Logger name (typically __name__)
++            
++        Returns:
++            Configured Logger instance
++        """
++        return logging.getLogger(name)
+\ No newline at end of file
+```
+

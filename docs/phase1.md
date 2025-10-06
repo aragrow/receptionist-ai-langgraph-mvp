@@ -121,8 +121,8 @@ ReceptiFlow-AI/
 - `agent_name`: str (unique identifier: "L1_RECEPTIONIST", "L2_SALES", "L2_BILLING")
 - `system_prompt`: str (full system instruction text)
 - `persona_description`: str (agent personality/behavior description)
-- `created_at`: datetime (timezone-aware, default: datetime.now(datetime.UTC))
-- `updated_at`: datetime (timezone-aware, default: datetime.now(datetime.UTC))
+- `created_at`: datetime (timezone-aware, default: datetime.now(datetime.now(datetime.UTC)))
+- `updated_at`: datetime (timezone-aware, default: datetime.now(datetime.now(datetime.UTC)))
 
 **Model Configuration:**
 - Allow population by field name and alias
@@ -355,7 +355,7 @@ ReceptiFlow-AI/
 - Implement proper error handling and logging
 - Use transactions where appropriate
 - Ensure idempotent seeding (can run multiple times safely)
-- All timestamps must use `datetime.now(datetime.UTC)`
+- All timestamps must use `datetime.now(datetime.now(datetime.UTC))`
 - Log each seeding operation with result
 - Provide CLI interface for running seed script
 
@@ -420,7 +420,7 @@ if __name__ == '__main__':
 ## 🔧 Technical Standards Compliance
 
 ### Mandatory Requirements
-- ✅ Use `datetime.now(datetime.UTC)` exclusively (NOT `utcnow()`)
+- ✅ Use `datetime.now(datetime.now(datetime.UTC))` exclusively (NOT `utcnow()`)
 - ✅ All data models use Pydantic V2 syntax
 - ✅ Each class in its own dedicated file
 - ✅ Abstract base class is non-instantiable
@@ -505,7 +505,7 @@ When creating system prompts in `seed_db.py`, ensure they:
 
 ## ⚠️ Critical Reminders
 
-- **NEVER** use deprecated `datetime.utcnow()`
+- **NEVER** use deprecated `datetime.now(datetime.UTC)now()`
 - **ALWAYS** use Pydantic V2 syntax (not V1)
 - **ALWAYS** use timezone-aware datetime objects
 - **ALWAYS** validate data with Pydantic models

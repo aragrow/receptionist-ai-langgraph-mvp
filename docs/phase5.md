@@ -61,8 +61,8 @@ from typing import Dict, List, Tuple
 from datetime import datetime
 
 from src.utils import ConfigurationManager, LoggingManager
-from src.orchestrator import Orchestrator
-from src.coordinator import WorkerCoordinatorAgent
+from src.agents.orchestrator import Orchestrator
+from src.agents.coordinator import WorkerCoordinatorAgent
 from src.models import ConversationState, StructuredLLMOutput
 ```
 
@@ -305,7 +305,7 @@ from src.models import ConversationState, StructuredLLMOutput
 5. Update existing record
 6. Verify `updated_at` refreshed
 7. Verify `created_at` unchanged
-8. Check timestamp uses `datetime.UTC` (not deprecated `utcnow()`)
+8. Check timestamp uses `datetime.now(datetime.UTC)` (not deprecated `utcnow()`)
 
 **Success Criteria:**
 - ✅ All records have required audit fields
@@ -735,7 +735,7 @@ from src.models import ConversationState, StructuredLLMOutput
 - [ ] All records have updated_at (timezone-aware)
 - [ ] created_at ≤ updated_at for all records
 - [ ] client_id present where required
-- [ ] No deprecated datetime.utcnow() usage
+- [ ] No deprecated datetime.now(datetime.UTC)now() usage
 
 ### Security Validation
 - [ ] JWT validation works on all protected routes

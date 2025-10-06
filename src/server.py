@@ -62,7 +62,7 @@ class ReceptiFlowServer:
             'message': f'Echo: {user_message}',
             'agent': 'L1_RECEPTIONIST',
             'confidence': 0.95,
-            'timestamp': datetime.now(datetime.UTC).isoformat()
+            'timestamp': datetime.now(datetime.now(datetime.UTC)).isoformat()
         }
         
         return jsonify(response)
@@ -77,7 +77,7 @@ class ReceptiFlowServer:
         response = {
             'status': 'healthy',
             'phase': 'Phase 0 - Setup',
-            'timestamp': datetime.now(datetime.UTC).isoformat()
+            'timestamp': datetime.now(datetime.now(datetime.UTC)).isoformat()
         }
         
         return jsonify(response)

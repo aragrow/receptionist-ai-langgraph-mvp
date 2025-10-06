@@ -59,8 +59,8 @@ class AgentPrompt(BaseModel):
     agent_name: str = Field(..., description="Unique agent identifier")
     system_prompt: str = Field(..., description="Complete system instruction text")
     persona_description: str = Field(..., description="Agent personality and behavior description")
-    created_at: datetime = Field(default_factory=lambda: datetime.now(datetime.UTC))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(datetime.UTC))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
     
     @field_validator('agent_name')
     @classmethod
@@ -89,8 +89,8 @@ class Client(BaseModel):
     email: EmailStr = Field(..., description="Client email address")
     account_status: AccountStatus = Field(default=AccountStatus.ACTIVE)
     account_history: str = Field(default="{}", description="JSON string containing historical data")
-    created_at: datetime = Field(default_factory=lambda: datetime.now(datetime.UTC))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(datetime.UTC))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
 
 
 class Vendor(BaseModel):
@@ -109,8 +109,8 @@ class Vendor(BaseModel):
     name: str = Field(..., description="Vendor company name")
     service_type: str = Field(..., description="Type of service provided")
     contact_email: EmailStr = Field(..., description="Vendor contact email")
-    created_at: datetime = Field(default_factory=lambda: datetime.now(datetime.UTC))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(datetime.UTC))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(datetime.now(datetime.UTC)))
 
 
 class ConversationState(BaseModel):

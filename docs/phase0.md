@@ -104,7 +104,7 @@ ReceptiFlow-AI/
 - `GET /health`: Health check endpoint (returns status and phase info)
 
 **Technical Requirements:**
-- Use `datetime.now(datetime.UTC)` for timestamps (not deprecated `utcnow()`)
+- Use `datetime.now(datetime.now(datetime.UTC))` for timestamps (not deprecated `utcnow()`)
 - Template folder: `../frontend`
 - Static folder: `../frontend`
 - Return JSON responses for API endpoints
@@ -259,7 +259,7 @@ Once Phase 0 is complete and verified:
 - This phase focuses on **infrastructure setup only**
 - No actual agent logic is implemented yet
 - Placeholder responses simulate future agent behavior
-- All timestamps must use `datetime.now(datetime.UTC)`
+- All timestamps must use `datetime.now(datetime.now(datetime.UTC))`
 - Follow single responsibility principle for all classes
 - Keep methods simple and focused
 - Each class should reside in its own file (except for Phase 0 simplicity)
@@ -268,7 +268,7 @@ Once Phase 0 is complete and verified:
 
 ## ⚠️ Critical Reminders
 
-- Do NOT use deprecated `datetime.utcnow()`
+- Do NOT use deprecated `datetime.now(datetime.UTC)now()`
 - Use Pydantic V2 syntax (preparation for Phase 1)
 - CORS must be enabled for local development
 - All JSON responses must include timestamps
